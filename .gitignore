@@ -1,0 +1,52 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.venv/
+env/
+.claude
+
+# Django / local secrets
+.env
+*.log
+logs/
+backend/media/
+
+# Node / Vite
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Test / coverage
+.coverage
+htmlcov/
+.pytest_cache/
+coverage/
+
+# Local tool configs
+.claude/
+.codely-cli/
+.codely/
+
+# Fichiers personnels (ne pas pousser sur GitHub)
+CODELY.md
+spec-chaine-valeur-vanille-ramex.md
+ANALYSE_SPEC.md
+CHECKLIST_SUPERIEUR.md
+CHECKLIST_MOBILE.md
+CHECKLIST_AGENCE.md
+mem-log/
+
+# Expo (app mobile)
+mobile/.expo/
+mobile/web/
