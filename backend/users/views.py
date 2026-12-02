@@ -11,6 +11,7 @@ from datetime import timedelta, datetime
 from rest_framework_simplejwt.exceptions import TokenError, InvalidToken
 from rest_framework_simplejwt.tokens import RefreshToken
 from .models import UserProfile, ActivityLog
+from .permissions import get_user_agence
 from .serializers import (
     UserListSerializer,
     UserDetailSerializer,
@@ -61,6 +62,10 @@ class UserViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         """Filtrage et recherche"""
         queryset = super().get_queryset()
+        agence = get_user_agence(self.request.user)
+        if not agence:
+            return queryset.none()
+        queryset = queryset.filter(profile__agence=agence)
         
         # Recherche
         search = self.request.query_params.get('search', None)
@@ -92,15 +97,18 @@ class UserViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['get'])
     def statistics(self, request):
         """Statistiques des utilisateurs"""
-        total_users = User.objects.count()
-        active_users = User.objects.filter(is_active=True).count()
+        users = self.get_queryset()
+        total_users = users.count()
+        active_users = users.filter(is_active=True).count()
         
         # Par rôle
-        role_stats = UserProfile.objects.values('role').annotate(count=Count('id'))
+        role_stats = UserProfile.objects.filter(
+            user_id__in=users.values_list('id', flat=True)
+        ).values('role').annotate(count=Count('id'))
         
         # Admins
-        admin_count = User.objects.filter(is_staff=True).count()
-        superuser_count = User.objects.filter(is_superuser=True).count()
+        admin_count = users.filter(is_staff=True).count()
+        superuser_count = users.filter(is_superuser=True).count()
         
         return Response({
             'total_users': total_users,
@@ -194,6 +202,10 @@ class ActivityLogViewSet(viewsets.ReadOnlyModelViewSet):
     def get_queryset(self):
         """Filtrage des logs"""
         queryset = super().get_queryset()
+        agence = get_user_agence(self.request.user)
+        if not agence:
+            return queryset.none()
+        queryset = queryset.filter(user__profile__agence=agence)
         
         # Filtre par utilisateur
         user_id = self.request.query_params.get('user', None)
@@ -244,34 +256,35 @@ class ActivityLogViewSet(viewsets.ReadOnlyModelViewSet):
     @action(detail=False, methods=['get'])
     def statistics(self, request):
         """Statistiques des activités"""
+        queryset = self.get_queryset()
         now = timezone.now()
         today = now.date()
         week_ago = now - timedelta(days=7)
         month_ago = now - timedelta(days=30)
         
         # Activités aujourd'hui
-        today_count = ActivityLog.objects.filter(timestamp__date=today).count()
+        today_count = queryset.filter(timestamp__date=today).count()
         
         # Activités cette semaine
-        week_count = ActivityLog.objects.filter(timestamp__gte=week_ago).count()
+        week_count = queryset.filter(timestamp__gte=week_ago).count()
         
         # Activités ce mois
-        month_count = ActivityLog.objects.filter(timestamp__gte=month_ago).count()
+        month_count = queryset.filter(timestamp__gte=month_ago).count()
         
         # Par type d'action
-        by_action = ActivityLog.objects.filter(
+        by_action = queryset.filter(
             timestamp__gte=week_ago
         ).values('action').annotate(count=Count('id'))
         
         # Utilisateurs les plus actifs
-        most_active = ActivityLog.objects.filter(
+        most_active = queryset.filter(
             timestamp__gte=week_ago
         ).values('user__username').annotate(
             count=Count('id')
         ).order_by('-count')[:5]
         
         # Dernières connexions
-        recent_logins = ActivityLog.objects.filter(
+        recent_logins = queryset.filter(
             action='login'
         ).select_related('user').order_by('-timestamp')[:10]
         
@@ -287,7 +300,7 @@ class ActivityLogViewSet(viewsets.ReadOnlyModelViewSet):
     @action(detail=False, methods=['get'])
     def user_sessions(self, request):
         """Historique des sessions utilisateurs (connexions/déconnexions)"""
-        queryset = ActivityLog.objects.filter(
+        queryset = self.get_queryset().filter(
             action__in=['login', 'logout']
         ).select_related('user').order_by('-timestamp')
         

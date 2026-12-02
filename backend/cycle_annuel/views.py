@@ -137,21 +137,41 @@ def rapport_campagne(request):
     GET /api/cycle-annuel/rapports/?campagne=<id>
     """
     from django.shortcuts import get_object_or_404
+    from django.db.models import Q
     from tracabilite.models import Campagne, BonCollecte, CommandeExport
+    from users.permissions import get_user_agence
 
     campagne_id = request.query_params.get('campagne')
     if not campagne_id:
         return Response({'error': 'Paramètre campagne requis.'}, status=400)
     campagne = get_object_or_404(Campagne, pk=campagne_id)
+    agence = get_user_agence(request.user)
 
     # --- Traçabilité : agrégats sur données réelles ---
-    agg_collectes = BonCollecte.objects.filter(campagne=campagne).aggregate(
+    collectes = BonCollecte.objects.filter(campagne=campagne)
+    commandes = CommandeExport.objects.filter(campagne=campagne)
+    estimations = campagne.estimations_production.all()
+    if agence:
+        collectes = collectes.filter(
+            Q(producteur__cooperative__agence=agence)
+            | Q(cooperative__agence=agence)
+        )
+        commandes = commandes.filter(
+            colis__lot_traitement__bons_transport__fiche_collecte__bons_collecte__producteur__cooperative__agence=agence
+        ).distinct()
+        estimations = estimations.filter(producteur__cooperative__agence=agence)
+    else:
+        collectes = collectes.none()
+        commandes = commandes.none()
+        estimations = estimations.none()
+
+    agg_collectes = collectes.aggregate(
         total=Count('id'), poids=Sum('poids_accepte'), montant=Sum('montant_total_achat')
     )
-    agg_commandes = CommandeExport.objects.filter(campagne=campagne).aggregate(
+    agg_commandes = commandes.aggregate(
         total=Count('id'), poids_net=Sum('poids_total_net'), valeur=Sum('valeur_commande')
     )
-    agg_estimations = campagne.estimations_production.aggregate(total_estime=Sum('quantite_estimee'))
+    agg_estimations = estimations.aggregate(total_estime=Sum('quantite_estimee'))
 
     # --- Phases planifiées & indicateurs (tous piliers) ---
     phases_qs = PhaseCampagne.objects.filter(campagne=campagne)

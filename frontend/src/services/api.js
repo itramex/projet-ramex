@@ -1,7 +1,7 @@
 import axios from 'axios';
 import { tokenStorage } from './tokenStorage';
 import { sessionManager } from './sessionManager';
-import { setupCache, invalidateByPrefix } from './apiCache';
+import { clearCache, setupCache, invalidateByPrefix } from './apiCache';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api';
 
@@ -121,9 +121,16 @@ async function fetchAllPages(url, params = {}) {
 
 // ========== SERVICE AUTHENTIFICATION ==========
 export const authService = {
-  login: async (username, password) => {
-    const response = await axios.post(`${API_URL}/token/`, { username, password });
+  getAgences: () => axios.get(`${API_URL}/geographie/agences/choix-connexion/`),
+  login: async (username, password, agenceId) => {
+    const response = await axios.post(`${API_URL}/token/`, {
+      username,
+      password,
+      agence_id: agenceId,
+    });
     
+    clearCache();
+
     // Sauvegarder les tokens
     tokenStorage.saveTokens(
       response.data.access,

@@ -693,17 +693,14 @@ class NonConformiteViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         # #29 — Confidentialité par agence : les non-responsables ne voient que
         # les non-conformités rattachées aux producteurs de leur agence.
-        # (Les NC sans producteur restent visibles.)
-        from django.db.models import Q
         from users.permissions import can_see_all_data, get_user_agence
         queryset = super().get_queryset()
         if not can_see_all_data(self.request.user):
             agence = get_user_agence(self.request.user)
             if agence:
-                queryset = queryset.filter(
-                    Q(producteur__cooperative__agence_id=agence.id)
-                    | Q(producteur__isnull=True)
-                )
+                queryset = queryset.filter(producteur__cooperative__agence_id=agence.id)
+            else:
+                queryset = queryset.none()
         return queryset
 
     @action(detail=True, methods=['post'])

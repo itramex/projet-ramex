@@ -152,6 +152,8 @@ class DashboardAgenceFilterTests(TestCase):
         district = District.objects.create(region=region, nom='Andapa', code='AND')
         self.agence_1 = Agence.objects.create(nom='Agence Nord', district=district, code='AN')
         self.agence_2 = Agence.objects.create(nom='Agence Sud', district=district, code='AS')
+        self.user.profile.agence = self.agence_1
+        self.user.profile.save()
 
         coop_1 = Cooperative.objects.create(
             code='DAD1', nom='Coop D', commune='Andapa', agence=self.agence_1
@@ -183,7 +185,7 @@ class DashboardAgenceFilterTests(TestCase):
     def test_production_filter_by_agence(self):
         response = self.client.get('/api/dashboard/production/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data['global']['total_parcelles'], 2)
+        self.assertEqual(response.data['global']['total_parcelles'], 1)
 
         response = self.client.get(
             '/api/dashboard/production/', {'agence': self.agence_1.id}
@@ -196,7 +198,7 @@ class DashboardAgenceFilterTests(TestCase):
     def test_production_par_culture_filter_by_agence(self):
         response = self.client.get('/api/dashboard/production-par-culture/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data['total_production_kg'], 130.0)
+        self.assertEqual(response.data['total_production_kg'], 50.0)
 
         response = self.client.get(
             '/api/dashboard/production-par-culture/', {'agence': self.agence_1.id}
@@ -208,7 +210,7 @@ class DashboardAgenceFilterTests(TestCase):
     def test_decisionnel_filter_by_agence(self):
         response = self.client.get('/api/dashboard/decisionnel/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data['impact']['producteurs_actifs'], 2)
+        self.assertEqual(response.data['impact']['producteurs_actifs'], 1)
 
         response = self.client.get(
             '/api/dashboard/decisionnel/', {'agence': self.agence_1.id}
@@ -250,3 +252,15 @@ class DashboardAgenceFilterTests(TestCase):
             '/api/dashboard/decisionnel/', {'agence': self.agence_2.id}
         )
         self.assertEqual(response.data['impact']['producteurs_actifs'], 0)
+
+    def test_admin_role_remains_limited_to_assigned_agence(self):
+        admin = User.objects.create_user(
+            username='agdash-admin', password='pass', is_staff=True
+        )
+        admin.profile.agence = self.agence_1
+        admin.profile.save()
+        self.client.force_authenticate(user=admin)
+
+        response = self.client.get('/api/dashboard/production/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['global']['total_parcelles'], 1)

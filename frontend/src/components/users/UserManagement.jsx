@@ -974,13 +974,14 @@ function UserCreateModal({ onClose, onSuccess, roles }) {
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Agence RAMEX</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Agence RAMEX *</label>
               <select
                 value={formData.agence}
                 onChange={(e) => setFormData({ ...formData, agence: e.target.value })}
                 className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-chick-yellow"
+                required
               >
-                <option value="">— Aucune —</option>
+                <option value="">— Sélectionner une agence —</option>
                 {agences.map(a => (
                   <option key={a.id} value={a.id}>{a.nom}</option>
                 ))}

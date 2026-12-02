@@ -1,11 +1,11 @@
 from django.db import transaction
 from django.db.models import Count
 from rest_framework import decorators, status, viewsets
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
 from cooperatives.models import Cooperative
-from users.permissions import IsAdmin
+from users.permissions import IsAdmin, IsAdminOrReadOnly, is_admin
 
 from .models import Region, District, Commune, Fokontany, Village, Agence, StructureIntermediaire
 from .serializers import (
@@ -19,6 +19,14 @@ from .serializers import (
 )
 
 
+def _agence_utilisateur(request):
+    from users.permissions import get_user_agence
+    profile = getattr(request.user, 'profile', None)
+    if profile and not profile.actif:
+        return None
+    return get_user_agence(request.user)
+
+
 class RegionViewSet(viewsets.ModelViewSet):
     """API pour les régions"""
     queryset = Region.objects.all()
@@ -26,6 +34,14 @@ class RegionViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
     search_fields = ['nom', 'code']
     ordering_fields = ['nom']
+
+    def get_queryset(self):
+        if is_admin(self.request.user):
+            return Region.objects.all()
+        agence = _agence_utilisateur(self.request)
+        if not agence:
+            return Region.objects.none()
+        return Region.objects.filter(districts__agences=agence).distinct()
 
 
 class DistrictViewSet(viewsets.ModelViewSet):
@@ -37,6 +53,14 @@ class DistrictViewSet(viewsets.ModelViewSet):
     search_fields = ['nom', 'code']
     ordering_fields = ['nom']
 
+    def get_queryset(self):
+        if is_admin(self.request.user):
+            return District.objects.all()
+        agence = _agence_utilisateur(self.request)
+        if not agence:
+            return District.objects.none()
+        return District.objects.filter(pk=agence.district_id)
+
 
 class CommuneViewSet(viewsets.ModelViewSet):
     """API pour les communes"""
@@ -46,6 +70,12 @@ class CommuneViewSet(viewsets.ModelViewSet):
     filterset_fields = ['district']
     search_fields = ['nom', 'code']
     ordering_fields = ['nom']
+
+    def get_queryset(self):
+        agence = _agence_utilisateur(self.request)
+        if not agence:
+            return Commune.objects.none()
+        return Commune.objects.filter(district_id=agence.district_id)
 
 
 class FokontanyViewSet(viewsets.ModelViewSet):
@@ -57,6 +87,12 @@ class FokontanyViewSet(viewsets.ModelViewSet):
     search_fields = ['nom', 'code']
     ordering_fields = ['nom']
 
+    def get_queryset(self):
+        agence = _agence_utilisateur(self.request)
+        if not agence:
+            return Fokontany.objects.none()
+        return Fokontany.objects.filter(commune__district_id=agence.district_id)
+
 
 class VillageViewSet(viewsets.ModelViewSet):
     """API pour les villages"""
@@ -67,23 +103,57 @@ class VillageViewSet(viewsets.ModelViewSet):
     search_fields = ['nom', 'code']
     ordering_fields = ['nom']
 
+    def get_queryset(self):
+        agence = _agence_utilisateur(self.request)
+        if not agence:
+            return Village.objects.none()
+        return Village.objects.filter(fokontany__commune__district_id=agence.district_id)
+
 
 class AgenceViewSet(viewsets.ModelViewSet):
     """API pour les agences RAMEX"""
     queryset = Agence.objects.all()
     serializer_class = AgenceSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAdminOrReadOnly]
     filterset_fields = ['district', 'actif']
     search_fields = ['nom', 'code']
     ordering_fields = ['nom']
 
     def get_queryset(self):
+        if is_admin(self.request.user):
+            return Agence.objects.annotate(
+                nb_cooperatives=Count('cooperatives', distinct=True),
+                nb_utilisateurs=Count('users', distinct=True),
+            )
+        agence = _agence_utilisateur(self.request)
+        if not agence:
+            return Agence.objects.none()
         # G-3b — compteurs de rattachements (alias des related_name
         # Cooperative.agence et UserProfile.agence), sans N+1.
-        return Agence.objects.annotate(
+        return Agence.objects.filter(pk=agence.pk).annotate(
             nb_cooperatives=Count('cooperatives', distinct=True),
             nb_utilisateurs=Count('users', distinct=True),
         )
+
+    @decorators.action(
+        detail=False,
+        methods=['get'],
+        permission_classes=[AllowAny],
+        url_path='choix-connexion',
+    )
+    def choix_connexion(self, request):
+        """Liste publique minimale des agences actives pour le formulaire de connexion."""
+        agences = Agence.objects.filter(actif=True).values(
+            'id', 'nom', 'district__nom'
+        )
+        return Response([
+            {
+                'id': agence['id'],
+                'nom': agence['nom'],
+                'district_nom': agence['district__nom'],
+            }
+            for agence in agences
+        ])
 
     def destroy(self, request, *args, **kwargs):
         """G-3a — suppression protégée : le SET_NULL de la FK casserait le
@@ -152,3 +222,11 @@ class StructureIntermediaireViewSet(viewsets.ModelViewSet):
     filterset_fields = ['fokontany', 'cooperative', 'actif']
     search_fields = ['nom', 'telephone']
     ordering_fields = ['nom']
+
+    def get_queryset(self):
+        agence = _agence_utilisateur(self.request)
+        if not agence:
+            return StructureIntermediaire.objects.none()
+        return StructureIntermediaire.objects.filter(
+            fokontany__commune__district_id=agence.district_id
+        )

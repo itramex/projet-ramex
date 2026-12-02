@@ -5,6 +5,8 @@ from django.contrib.auth.models import User
 from django.test import TestCase
 from rest_framework import status
 from rest_framework.test import APIClient
+from geographie.models import Agence, District, Region
+from cooperatives.models import Cooperative
 
 from chatbot.calculator_service import CalculatorService
 from chatbot.database_service import DatabaseService
@@ -263,9 +265,25 @@ class ChatbotApiTests(TestCase):
     def setUp(self):
         self.client = APIClient()
         self.user = User.objects.create_user(username='tester', password='pass')
+        region = Region.objects.create(nom='Région Chatbot', code='CHT')
+        district = District.objects.create(region=region, nom='District Chatbot', code='D-CHT')
+        self.agence = Agence.objects.create(
+            nom='Agence Chatbot', district=district, code='AG-CHT'
+        )
+        self.cooperative = Cooperative.objects.create(
+            code='COOP-CHT', nom='Coop Chatbot', commune='Commune A', agence=self.agence
+        )
+        self.user.profile.agence = self.agence
+        self.user.profile.save()
         self.client.force_authenticate(user=self.user)
-        _make_producteur(code='PX01', nom='Rakoto', prenom='Jean', village='Village A', actif=True)
-        _make_producteur(code='PX02', nom='Randria', prenom='Marie', village='Village B', actif=False)
+        _make_producteur(
+            code='PX01', nom='Rakoto', prenom='Jean', village='Village A',
+            actif=True, cooperative=self.cooperative
+        )
+        _make_producteur(
+            code='PX02', nom='Randria', prenom='Marie', village='Village B',
+            actif=False, cooperative=self.cooperative
+        )
 
     def _post(self, message):
         # Force le mode classique : CHATBOT_USE_OLLAMA=False quelle que soit
@@ -326,7 +344,10 @@ class ChatbotApiTests(TestCase):
         self.assertIn('1 producteur(s) inactif(s)', response.data['response'])
 
     def test_femmes_intent(self):
-        _make_producteur(code='PX03', nom='Soa', prenom='Marie', sexe='F')
+        _make_producteur(
+            code='PX03', nom='Soa', prenom='Marie', sexe='F',
+            cooperative=self.cooperative
+        )
         response = self._post('Combien de femmes productrices ?')
         self.assertTrue(response.data['success'])
         self.assertEqual(response.data['intent'], 'count_producteurs_femmes')
@@ -348,6 +369,28 @@ class ChatbotApiTests(TestCase):
         self.assertTrue(response.data['success'])
         self.assertEqual(response.data['intent'], 'list_producteurs')
         self.assertIn('Rakoto', response.data['response'])
+
+    def test_chatbot_hides_producteurs_from_other_agences(self):
+        autre_agence = Agence.objects.create(
+            nom='Agence autre Chatbot',
+            district=self.agence.district,
+            code='AG-CHT-2',
+        )
+        autre_cooperative = Cooperative.objects.create(
+            code='COOP-CHT-2',
+            nom='Coop autre Chatbot',
+            commune='Commune A',
+            agence=autre_agence,
+        )
+        _make_producteur(
+            code='PX99',
+            nom='Producteur confidentiel',
+            cooperative=autre_cooperative,
+        )
+
+        response = self._post('Liste des producteurs')
+        self.assertTrue(response.data['success'])
+        self.assertNotIn('Producteur confidentiel', response.data['response'])
 
     def test_greeting_intent(self):
         response = self._post('Bonjour')

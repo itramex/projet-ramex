@@ -520,8 +520,8 @@ class ProducteurAgenceFilterApiTests(TestCase):
 
     L'agence n'est pas portée par le producteur mais par sa coopérative
     (producteur.cooperative.agence) : le filtre traverse la FK coopérative.
-    `none` = orphelins (sans coopérative, ou coopérative sans agence).
-    scope_par_agence (#29) s'applique AVANT ce filtre → intersection.
+    Le paramètre reste une intersection avec l'agence assignée au compte;
+    les producteurs orphelins sont hors périmètre.
     """
 
     def setUp(self):
@@ -536,6 +536,8 @@ class ProducteurAgenceFilterApiTests(TestCase):
         district = District.objects.create(region=region, nom='Andapa', code='AND')
         self.agence_1 = Agence.objects.create(nom='Agence Nord', district=district, code='AN')
         self.agence_2 = Agence.objects.create(nom='Agence Sud', district=district, code='AS')
+        self.user.profile.agence = self.agence_1
+        self.user.profile.save()
 
         coop_1 = Cooperative.objects.create(
             code='CA1', nom='Coop A', commune='Andapa', agence=self.agence_1
@@ -577,10 +579,10 @@ class ProducteurAgenceFilterApiTests(TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(self._codes(response), ['AG01', 'AG02'])
 
-    def test_filter_by_none_returns_orphans(self):
+    def test_filter_by_none_does_not_expose_orphans_outside_agence(self):
         response = self.client.get('/api/producteurs/', {'agence': 'none'})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(self._codes(response), ['AG04', 'AG05'])
+        self.assertEqual(self._codes(response), [])
 
     def test_filter_by_multiple_agences(self):
         response = self.client.get(
@@ -588,7 +590,7 @@ class ProducteurAgenceFilterApiTests(TestCase):
             {'agence': f'{self.agence_1.id},{self.agence_2.id}'},
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(self._codes(response), ['AG01', 'AG02', 'AG03'])
+        self.assertEqual(self._codes(response), ['AG01', 'AG02'])
 
     def test_agence_filter_cumulates_with_village(self):
         response = self.client.get(
@@ -604,8 +606,8 @@ class ProducteurAgenceFilterApiTests(TestCase):
         by_code = {r['code']: r for r in rows}
         self.assertEqual(by_code['AG01']['agence'], self.agence_1.id)
         self.assertEqual(by_code['AG01']['agence_nom'], 'Agence Nord')
-        self.assertIsNone(by_code['AG04']['agence_nom'])  # coop sans agence
-        self.assertIsNone(by_code['AG05']['agence_nom'])  # sans coop
+        self.assertNotIn('AG04', by_code)  # coop sans agence
+        self.assertNotIn('AG05', by_code)  # sans coop
 
     def test_invalid_agence_value_returns_no_rows(self):
         response = self.client.get('/api/producteurs/', {'agence': 'abc'})

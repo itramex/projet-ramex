@@ -36,6 +36,8 @@ class GeoTestCaseBase(TestCase):
         self.agence = Agence.objects.create(
             nom='Agence Sambava', code='AG-SMB', district=self.district
         )
+        self.user.profile.agence = self.agence
+        self.user.profile.save()
 
 
 class RegionApiTests(GeoTestCaseBase):
@@ -75,7 +77,7 @@ class DistrictApiTests(GeoTestCaseBase):
             '/api/geographie/districts/', {'region': self.region.id}
         )
         data = response.data.get('results', response.data)
-        self.assertEqual(len(data), 2)
+        self.assertEqual(len(data), 1)
 
     def test_create_district(self):
         response = self.client.post(
@@ -136,6 +138,8 @@ class AgenceApiTests(GeoTestCaseBase):
         self.assertEqual(len(data), 1)
 
     def test_create_agence(self):
+        self.user.is_staff = True
+        self.user.save(update_fields=['is_staff'])
         response = self.client.post('/api/geographie/agences/', {
             'nom': 'Agence Andapa',
             'code': 'AG-AND',
@@ -143,6 +147,49 @@ class AgenceApiTests(GeoTestCaseBase):
             'telephone': '+261341234567',
         })
         self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+
+    def test_admin_lists_all_agences_for_management(self):
+        autre_agence = Agence.objects.create(
+            nom='Agence Andapa', code='AG-AND', district=self.district_andapa
+        )
+        self.user.is_staff = True
+        self.user.save(update_fields=['is_staff'])
+
+        response = self.client.get('/api/geographie/agences/')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        data = response.data.get('results', response.data)
+        self.assertEqual({row['id'] for row in data}, {self.agence.id, autre_agence.id})
+
+    def test_admin_can_load_all_regions_and_districts_for_agency_forms(self):
+        autre_region = Region.objects.create(nom='Analanjirofo', code='ANJ')
+        autre_district = District.objects.create(
+            region=autre_region, nom='Maroantsetra', code='MRT'
+        )
+        self.user.is_staff = True
+        self.user.save(update_fields=['is_staff'])
+
+        regions_response = self.client.get('/api/geographie/regions/')
+        districts_response = self.client.get('/api/geographie/districts/')
+
+        self.assertEqual(regions_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(districts_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            {row['nom'] for row in regions_response.data['results']},
+            {'SAVA', 'Analanjirofo'},
+        )
+        self.assertIn(
+            autre_district.id,
+            {row['id'] for row in districts_response.data['results']},
+        )
+
+    def test_non_admin_cannot_create_agence(self):
+        response = self.client.post('/api/geographie/agences/', {
+            'nom': 'Agence Andapa',
+            'code': 'AG-AND',
+            'district': self.district_andapa.id,
+        })
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
 
 class StructureIntermediaireApiTests(GeoTestCaseBase):
@@ -192,6 +239,7 @@ class AgenceGouvernanceTests(GeoTestCaseBase):
 
     # ---- G-3a : suppression protégée -------------------------------
     def test_destroy_refused_when_cooperative_rattachee(self):
+        self._admin_client()
         response = self.client.delete(f'/api/geographie/agences/{self.agence.id}/')
         self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
         self.assertIn('Désactivez', response.data['detail'])
@@ -207,6 +255,7 @@ class AgenceGouvernanceTests(GeoTestCaseBase):
         user = User.objects.create_user(username='ag29', password='pass')
         user.profile.agence = agence_libre
         user.profile.save()
+        self._admin_client()
 
         response = self.client.delete(f'/api/geographie/agences/{agence_libre.id}/')
         self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
@@ -216,12 +265,34 @@ class AgenceGouvernanceTests(GeoTestCaseBase):
         agence_libre = Agence.objects.create(
             nom='Agence Inutilisée', code='AG-INS', district=self.district
         )
+        self._admin_client()
         response = self.client.delete(f'/api/geographie/agences/{agence_libre.id}/')
         self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
         self.assertFalse(Agence.objects.filter(pk=agence_libre.id).exists())
 
+    def test_login_agence_choices_are_public_and_active_only(self):
+        autre = Agence.objects.create(
+            nom='Agence autre district',
+            district=self.district_andapa,
+            code='AG-AND-2',
+            actif=False,
+        )
+        self.client.force_authenticate(user=None)
+        response = self.client.get('/api/geographie/agences/choix-connexion/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            response.data,
+            [{
+                'id': self.agence.id,
+                'nom': self.agence.nom,
+                'district_nom': self.district.nom,
+            }],
+        )
+        self.assertFalse(any(row['id'] == autre.id for row in response.data))
+
     # ---- G-5 : code obligatoire + généré --------------------------
     def test_code_auto_generé_si_vide(self):
+        self._admin_client()
         response = self.client.post('/api/geographie/agences/', {
             'nom': 'Agence Auto', 'district': self.district_andapa.id,
         })
@@ -234,6 +305,7 @@ class AgenceGouvernanceTests(GeoTestCaseBase):
     def test_deuxieme_agence_sans_code_ne_cause_pas_de_doublon(self):
         # Limite 8 : deux '' uniques → IntegrityError. Le code auto-généré
         # garantit deux codes distincts.
+        self._admin_client()
         for nom in ('Agence A', 'Agence B'):
             response = self.client.post('/api/geographie/agences/', {
                 'nom': nom, 'district': self.district.id,
@@ -247,6 +319,7 @@ class AgenceGouvernanceTests(GeoTestCaseBase):
         self.assertNotIn('', codes)
 
     def test_code_fourni_est_conserve(self):
+        self._admin_client()
         response = self.client.post('/api/geographie/agences/', {
             'nom': 'Agence Manuelle', 'code': 'MON-CODE',
             'district': self.district.id,

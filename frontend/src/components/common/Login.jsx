@@ -1,14 +1,23 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { authService } from '../../services/api';
 import { tokenStorage } from '../../services/tokenStorage';
 
 function Login() {
-  const [credentials, setCredentials] = useState({ username: '', password: '' });
+  const [credentials, setCredentials] = useState({ username: '', password: '', agenceId: '' });
+  const [agences, setAgences] = useState([]);
+  const [agencesLoading, setAgencesLoading] = useState(true);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    authService.getAgences()
+      .then((response) => setAgences(response.data))
+      .catch(() => setError('Impossible de charger la liste des agences. Veuillez réessayer.'))
+      .finally(() => setAgencesLoading(false));
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -16,7 +25,11 @@ function Login() {
     setLoading(true);
 
     try {
-      const response = await authService.login(credentials.username, credentials.password);
+      const response = await authService.login(
+        credentials.username,
+        credentials.password,
+        credentials.agenceId
+      );
 
       // Note: authService.login already handles token storage via tokenStorage.saveTokens()
       // and starts the session manager
@@ -43,7 +56,7 @@ function Login() {
       // ✅ Redirection vers le dashboard
       navigate('/dashboard');
     } catch {
-      setError('Identifiants incorrects. Veuillez réessayer.');
+      setError('Identifiants incorrects ou agence non attribuée à ce compte.');
     } finally {
       setLoading(false);
     }
@@ -87,6 +100,30 @@ function Login() {
               {error}
             </div>
           )}
+
+          <div>
+            <label htmlFor="agenceId" className="block text-gray-700 font-medium mb-2">
+              Agence
+            </label>
+            <select
+              id="agenceId"
+              name="agenceId"
+              value={credentials.agenceId}
+              onChange={handleChange}
+              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-chick-yellow"
+              required
+              disabled={agencesLoading || agences.length === 0}
+            >
+              <option value="">
+                {agencesLoading ? 'Chargement des agences...' : 'Sélectionnez votre agence'}
+              </option>
+              {agences.map((agence) => (
+                <option key={agence.id} value={agence.id}>
+                  {agence.nom} — {agence.district_nom}
+                </option>
+              ))}
+            </select>
+          </div>
 
           <div>
             <label className="block text-gray-700 font-medium mb-2">Nom d'utilisateur</label>
@@ -152,7 +189,7 @@ function Login() {
 
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || agencesLoading || agences.length === 0}
             className="w-full bg-chick-yellow text-dark font-bold py-3 rounded-lg hover:bg-yellow-500 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
           >
             {loading ? (

@@ -1,86 +1,116 @@
-"""
-Jeu d'agences districtales (région SAVA) + rattachement des coopératives.
+"""Initialise les six agences districtales et migre les anciennes affectations.
 
 Usage : python manage.py init_agences
-
-Idempotent (get_or_create sur le code) : re-executable sans doublon.
-Le rattachement cooperative -> agence est re-applique a chaque execution
-(c'est la source de verite de cette commande).
-
-Decoupage valide avec l'equipe (jeu de test / demarrage) :
-  - Agence Sambava  : FITARATRA
-  - Agence Vohemar  : MIRARY SOA, MEVASOA, MAHAVELONA
-  - Agence Antalaha : LIAM-PIVOARANA
-  - Agence Andapa   : (aucune cooperative — sert a tester le filtre « Sans agence »)
 """
+from django.db import transaction
 from django.core.management.base import BaseCommand
 
 from cooperatives.models import Cooperative
-from geographie.models import Agence, District
+from geographie.models import Agence, District, Region
+from users.models import UserProfile
 
 
 AGENCES = [
     {
-        'code': 'AG-SMV',
-        'nom': 'Agence Sambava',
+        'code': 'WMN',
+        'nom': 'WMN',
+        'region': 'Analanjirofo',
+        'region_code': 'ANJ',
+        'district_code': 'MRT',
+        'district': 'Maroantsetra',
+    },
+    {
+        'code': 'SBV',
+        'nom': 'SBV',
+        'region': 'SAVA',
+        'region_code': 'SAVA',
+        'district_code': 'SMB',
         'district': 'Sambava',
-        'cooperatives': ['FITARATRA'],
     },
     {
-        'code': 'AG-VHR',
-        'nom': 'Agence Vohemar',
-        'district': 'Vohemar',
-        'cooperatives': ['MIRARY SOA', 'MEVASOA', 'MAHAVELONA'],
-    },
-    {
-        'code': 'AG-ANT',
-        'nom': 'Agence Antalaha',
-        'district': 'Antalaha',
-        'cooperatives': ['LIAM-PIVOARANA'],
-    },
-    {
-        'code': 'AG-AND',
-        'nom': 'Agence Andapa',
+        'code': 'APA',
+        'nom': 'APA',
+        'region': 'SAVA',
+        'region_code': 'SAVA',
+        'district_code': 'AND',
         'district': 'Andapa',
-        'cooperatives': [],
+    },
+    {
+        'code': 'ANM',
+        'nom': 'ANM',
+        'region': 'SAVA',
+        'region_code': 'SAVA',
+        'district_code': 'ANT',
+        'district': 'Antalaha',
+    },
+    {
+        'code': 'MNA',
+        'nom': 'MNA',
+        'region': 'Analanjirofo',
+        'region_code': 'ANJ',
+        'district_code': 'MNR',
+        'district': 'Mananara',
+    },
+    {
+        'code': 'AMB',
+        'nom': 'AMB',
+        'region': 'Diana',
+        'region_code': 'DIA',
+        'district_code': 'AMB',
+        'district': 'Ambanja',
     },
 ]
 
+ANCIENNES_AGENCES = ['AG-SMV', 'AG-VHR', 'AG-ANT', 'AG-AND']
+
 
 class Command(BaseCommand):
-    help = "Cree les agences districtales SAVA et rattache les cooperatives."
+    help = "Initialise les agences WMN, SBV, APA, ANM, MNA et AMB."
 
+    @transaction.atomic
     def handle(self, *args, **options):
+        agences = {}
         for spec in AGENCES:
-            # icontains : robuste aux variantes d'accents (Vohemar / Vohémar)
-            district = District.objects.filter(
-                nom__icontains=spec['district'][:4]
-            ).first()
-            if not district:
-                self.stdout.write(self.style.WARNING(
-                    f"District introuvable : {spec['district']} — agence {spec['code']} ignoree."
-                ))
-                continue
-
+            region, _ = Region.objects.get_or_create(
+                nom=spec['region'],
+                defaults={'code': spec['region_code'], 'actif': True},
+            )
+            district, _ = District.objects.get_or_create(
+                region=region,
+                nom=spec['district'],
+                defaults={'code': spec['district_code'], 'actif': True},
+            )
             agence, created = Agence.objects.get_or_create(
                 code=spec['code'],
-                defaults={'nom': spec['nom'], 'district': district, 'actif': True},
+                defaults={
+                    'nom': spec['nom'],
+                    'district': district,
+                    'actif': True,
+                },
             )
-            if not created and agence.district_id != district.id:
+            if not created and (
+                agence.nom != spec['nom'] or agence.district_id != district.id
+            ):
+                agence.nom = spec['nom']
                 agence.district = district
-                agence.save(update_fields=['district'])
+                agence.save(update_fields=['nom', 'district'])
+            agences[spec['code']] = agence
             state = self.style.SUCCESS('cree') if created else 'deja existant'
-            self.stdout.write(f"Agence {spec['code']} — {agence.nom} : {state}")
+            self.stdout.write(f"Agence {spec['code']} : {state}")
 
-            if spec['cooperatives']:
-                coops = Cooperative.objects.filter(nom__in=spec['cooperatives'])
-                updated = coops.update(agence=agence)
-                self.stdout.write(
-                    f"  {updated}/{len(spec['cooperatives'])} cooperative(s) rattachee(s)."
-                )
+        anciennes = Agence.objects.filter(code__in=ANCIENNES_AGENCES)
+        if anciennes.exists():
+            # Au premier passage, toutes les données importées avec les anciennes
+            # agences appartiennent à WMN. Les passages suivants ne les écrasent pas.
+            Cooperative.objects.all().update(agence=agences['WMN'])
+            UserProfile.objects.filter(agence__in=anciennes).update(
+                agence=agences['WMN']
+            )
+            anciennes.delete()
+            self.stdout.write("Anciennes agences supprimées après migration des rattachements.")
 
         total = Agence.objects.count()
-        rattach = Cooperative.objects.exclude(agence__isnull=True).count()
         self.stdout.write(self.style.SUCCESS(
-            f"Termine : {total} agence(s), {rattach} cooperative(s) rattachee(s)."
+            f"Termine : {total} agence(s), {Cooperative.objects.filter(agence=agences['WMN']).count()} "
+            "cooperative(s) rattachee(s) a WMN."
         ))

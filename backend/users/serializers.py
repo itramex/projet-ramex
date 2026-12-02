@@ -87,9 +87,9 @@ class UserCreateSerializer(serializers.ModelSerializer):
         allow_null=True
     )
     agence = serializers.PrimaryKeyRelatedField(
-        queryset=Agence.objects.all(),
-        required=False,
-        allow_null=True
+        queryset=Agence.objects.filter(actif=True),
+        required=True,
+        allow_null=False
     )
     
     class Meta:

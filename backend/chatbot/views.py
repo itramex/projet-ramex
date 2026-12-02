@@ -6,7 +6,6 @@ from .intent_analyzer import IntentAnalyzer
 from .database_service import DatabaseService
 from .calculator_service import CalculatorService
 from .ollama_service import OllamaService
-from django.db import connection
 import logging
 
 logger = logging.getLogger(__name__)
@@ -36,6 +35,9 @@ class ChatbotView(APIView):
     
     def post(self, request):
         message = request.data.get('message', '').strip()
+        from users.permissions import get_user_agence
+        agence = get_user_agence(request.user)
+        agence_id = agence.id if agence else None
         
         if not message:
             return Response({
@@ -46,7 +48,7 @@ class ChatbotView(APIView):
         # Si Ollama est disponible, utilise l'IA pour le traitement
         if self.use_ollama:
             try:
-                response_text = self._process_with_ollama(message)
+                response_text = self._process_with_ollama(message, agence_id)
                 return Response({
                     'response': response_text,
                     'intent': 'ai_processed',
@@ -64,7 +66,7 @@ class ChatbotView(APIView):
         
         # Traite selon l'intention
         try:
-            response_text = self._process_intent(intent, message)
+            response_text = self._process_intent(intent, message, agence_id)
             return Response({
                 'response': response_text,
                 'intent': intent,
@@ -77,39 +79,39 @@ class ChatbotView(APIView):
                 'success': False
             }, status=500)
     
-    def _process_intent(self, intent: str, message: str) -> str:
+    def _process_intent(self, intent: str, message: str, agence_id=None) -> str:
         """Traite l'intention et retourne une réponse"""
         
         if intent == 'count_producteurs':
-            count = self.db_service.count_producteurs()
+            count = self.db_service.count_producteurs(agence_id)
             return f"Il y a actuellement {count} producteur(s) dans la base de données."
         
         elif intent == 'count_producteurs_actifs':
-            count = self.db_service.count_producteurs_actifs()
+            count = self.db_service.count_producteurs_actifs(agence_id)
             return f"Il y a {count} producteur(s) actif(s)."
         
         elif intent == 'count_producteurs_inactifs':
-            count = self.db_service.count_producteurs_inactifs()
+            count = self.db_service.count_producteurs_inactifs(agence_id)
             return f"Il y a {count} producteur(s) inactif(s)."
         
         elif intent == 'count_producteurs_femmes':
-            count = self.db_service.count_producteurs_par_sexe('F')
+            count = self.db_service.count_producteurs_par_sexe('F', agence_id)
             return f"Il y a {count} femme(s) productrice(s)."
         
         elif intent == 'count_producteurs_hommes':
-            count = self.db_service.count_producteurs_par_sexe('M')
+            count = self.db_service.count_producteurs_par_sexe('M', agence_id)
             return f"Il y a {count} homme(s) producteur(s)."
         
         elif intent == 'count_producteurs_village':
             village = self.intent_analyzer.extract_village(message)
-            count = self.db_service.count_producteurs_par_village(village)
+            count = self.db_service.count_producteurs_par_village(village, agence_id)
             if count == 0:
                 return f"Aucun producteur trouvé pour le village '{village}'."
             return f"Il y a {count} producteur(s) au village '{village}'."
         
         elif intent == 'list_producteurs_village':
             village = self.intent_analyzer.extract_village(message)
-            producteurs = self.db_service.list_producteurs_par_village(village)
+            producteurs = self.db_service.list_producteurs_par_village(village, agence_id)
             if not producteurs:
                 return f"Aucun producteur trouvé pour le village '{village}'."
             lines = [f"Producteurs du village '{village}' ({len(producteurs)}):"]
@@ -118,7 +120,7 @@ class ChatbotView(APIView):
             return '\n'.join(lines)
         
         elif intent == 'list_producteurs':
-            producteurs = self.db_service.list_producteurs()
+            producteurs = self.db_service.list_producteurs(agence_id=agence_id)
             if not producteurs:
                 return "Aucun producteur enregistré."
             lines = [f"Voici les {len(producteurs)} premier(s) producteur(s):"]
@@ -130,7 +132,7 @@ class ChatbotView(APIView):
             return "Bonjour ! Je suis Assistant Vanille. Posez-moi une question sur les producteurs et les villages, ou tapez 'aide' pour voir ce que je sais faire."
         
         elif intent == 'list_villages':
-            villages = self.db_service.list_villages()
+            villages = self.db_service.list_villages(agence_id)
             if villages:
                 villages_text = ', '.join(villages)
                 return f"Voici les villages: {villages_text}"
@@ -139,7 +141,7 @@ class ChatbotView(APIView):
         elif intent == 'search_producteur':
             name = self.intent_analyzer.extract_name(message)
             if name:
-                results = self.db_service.search_producteur_by_name(name)
+                results = self.db_service.search_producteur_by_name(name, agence_id)
                 if results:
                     response = f"J'ai trouvé {len(results)} producteur(s):\n"
                     for prod in results[:5]:  # Limite à 5 résultats
@@ -149,7 +151,7 @@ class ChatbotView(APIView):
             return "Veuillez préciser un nom à rechercher."
         
         elif intent == 'get_statistics':
-            stats = self.db_service.get_statistics()
+            stats = self.db_service.get_statistics(agence_id)
             response = f"""📊 Statistiques des Producteurs:
             
 Total: {stats['total_producteurs']}
@@ -187,7 +189,7 @@ Top 5 Villages:"""
 - Afficher des statistiques (ex: "Statistiques")
 - Faire des calculs (ex: "Combien fait 5 + 3 ?")"""
     
-    def _process_with_ollama(self, message: str) -> str:
+    def _process_with_ollama(self, message: str, agence_id=None) -> str:
         """Traite le message avec Ollama pour une compréhension avancée"""
         
         # Analyse l'intention avec Ollama
@@ -196,39 +198,25 @@ Top 5 Villages:"""
         entities = intent_analysis.get('entities', [])
         
         logger.info(f"Ollama intent analysis: {intent_analysis}")
+        if intent == 'statistics':
+            intent = 'get_statistics'
         
         # Si c'est une question de type statistique ou comptage
-        if intent in ['count_producteurs', 'statistics', 'search_producteur', 'list_villages', 'list_producteurs']:
-            # Génère une requête SQL avec Ollama
-            available_tables = ['producteurs', 'cooperatives', 'parcelles', 'lots_vanille']
-            sql_query = self.ollama_service.generate_database_query(message, available_tables)
-            
-            if sql_query:
-                try:
-                    # Exécute la requête SQL
-                    with connection.cursor() as cursor:
-                        cursor.execute(sql_query)
-                        results = cursor.fetchall()
-                        
-                        # Obtient les noms des colonnes
-                        columns = [col[0] for col in cursor.description]
-                        
-                        # Formate les données
-                        if len(results) == 1 and len(columns) == 1:
-                            # Résultat unique (ex: comptage)
-                            data = results[0][0]
-                        else:
-                            # Résultats multiples
-                            data = [dict(zip(columns, row)) for row in results]
-                        
-                        # Formate la réponse avec Ollama
-                        formatted_response = self.ollama_service.format_data_response(data, message)
-                        return formatted_response
-                        
-                except Exception as e:
-                    logger.error(f"Erreur SQL execution: {str(e)}")
-                    # Fallback sur les méthodes classiques
-                    return self._process_intent(intent, message)
+        if intent in [
+            'count_producteurs',
+            'count_producteurs_actifs',
+            'count_producteurs_inactifs',
+            'count_producteurs_femmes',
+            'count_producteurs_hommes',
+            'count_producteurs_village',
+            'list_producteurs_village',
+            'get_statistics',
+            'statistics',
+            'search_producteur',
+            'list_villages',
+            'list_producteurs',
+        ]:
+            return self._process_intent(intent, message, agence_id)
         
         # Pour les calculs ou autres intentions
         elif intent == 'calculate':

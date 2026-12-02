@@ -4,6 +4,7 @@ from django.test import TestCase
 from rest_framework import status
 from rest_framework.test import APIClient
 
+from geographie.models import Agence, Commune, District, Region
 from users.models import ActivityLog
 
 
@@ -19,10 +20,21 @@ class AuthTokenApiTests(TestCase):
             password='SecretPass123!',
             email='auth@example.com'
         )
+        region = Region.objects.create(nom='Région Auth', code='AUTH')
+        district = District.objects.create(region=region, nom='District Auth', code='D-AUTH')
+        self.agence = Agence.objects.create(
+            nom='Agence Auth', district=district, code='AG-AUTH'
+        )
+        self.user.profile.agence = self.agence
+        self.user.profile.save()
 
     def _login(self, username='authuser', password='SecretPass123!'):
         return self.client.post(
-            '/api/token/', {'username': username, 'password': password}
+            '/api/token/', {
+                'username': username,
+                'password': password,
+                'agence_id': self.agence.id,
+            }
         )
 
     def test_login_returns_tokens(self):
@@ -34,6 +46,78 @@ class AuthTokenApiTests(TestCase):
     def test_login_invalid_credentials(self):
         response = self._login(password='WrongPass123!')
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_login_rejects_an_agence_not_assigned_to_the_account(self):
+        autre_agence = Agence.objects.create(
+            nom='Autre agence Auth',
+            district=self.agence.district,
+            code='AG-AUTH-2',
+        )
+        response = self.client.post('/api/token/', {
+            'username': 'authuser',
+            'password': 'SecretPass123!',
+            'agence_id': autre_agence.id,
+        })
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_admin_can_choose_any_active_agence_but_session_is_scoped_to_it(self):
+        self.user.is_staff = True
+        self.user.save(update_fields=['is_staff'])
+        autre_agence = Agence.objects.create(
+            nom='Agence Admin choisie',
+            district=District.objects.create(
+                region=self.agence.district.region,
+                nom='District Admin choisi',
+                code='D-ADMIN-CHOIX',
+            ),
+            code='AG-ADMIN-CHOIX',
+        )
+        commune_choisie = Commune.objects.create(
+            district=autre_agence.district,
+            nom='Commune Admin choisie',
+        )
+
+        response = self.client.post('/api/token/', {
+            'username': 'authuser',
+            'password': 'SecretPass123!',
+            'agence_id': autre_agence.id,
+        })
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertEqual(response.data['user']['agence']['id'], autre_agence.id)
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {response.data['access']}"
+        )
+        communes_response = self.client.get('/api/geographie/communes/')
+        self.assertEqual(communes_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            [commune['id'] for commune in communes_response.data['results']],
+            [commune_choisie.id],
+        )
+
+    def test_login_requires_an_agence(self):
+        response = self.client.post('/api/token/', {
+            'username': 'authuser',
+            'password': 'SecretPass123!',
+        })
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_account_without_an_assigned_agence_cannot_login(self):
+        User.objects.create_user(username='sans-agence', password='SecretPass123!')
+        response = self.client.post('/api/token/', {
+            'username': 'sans-agence',
+            'password': 'SecretPass123!',
+            'agence_id': self.agence.id,
+        })
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_inactive_profile_cannot_login(self):
+        self.user.profile.actif = False
+        self.user.profile.save()
+
+        response = self._login()
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_login_creates_activity_log(self):
         self._login()
@@ -79,6 +163,15 @@ class UserApiTests(TestCase):
         self.user = User.objects.create_user(
             username='basic', password='BasicPass123!'
         )
+        region = Region.objects.create(nom='Région Users', code='USR')
+        district = District.objects.create(region=region, nom='District Users', code='D-USR')
+        self.agence = Agence.objects.create(
+            nom='Agence Users', district=district, code='AG-USR'
+        )
+        self.admin.profile.agence = self.agence
+        self.admin.profile.save()
+        self.user.profile.agence = self.agence
+        self.user.profile.save()
 
     def test_anonymous_cannot_list_users(self):
         response = self.client.get('/api/users/')
@@ -91,7 +184,9 @@ class UserApiTests(TestCase):
         self.assertEqual(len(response.data['results']), 2)
 
     def test_list_users_search_filters_by_username(self):
-        User.objects.create_user(username='marcel', password='MarcelPass123!')
+        marcel = User.objects.create_user(username='marcel', password='MarcelPass123!')
+        marcel.profile.agence = self.agence
+        marcel.profile.save()
         self.client.force_authenticate(user=self.user)
         response = self.client.get('/api/users/', {'search': 'marc'})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -114,7 +209,8 @@ class UserApiTests(TestCase):
             'email': 'new@example.com',
             'password': 'NewUserPass123!',
             'password_confirm': 'NewUserPass123!',
-            'role': 'superviseur'
+            'role': 'superviseur',
+            'agence': self.agence.id,
         })
         self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
         user = User.objects.get(username='newuser')
@@ -177,6 +273,15 @@ class UserPasswordApiTests(TestCase):
         self.user = User.objects.create_user(
             username='basic', password='BasicPass123!'
         )
+        region = Region.objects.create(nom='Région Password', code='PWD')
+        district = District.objects.create(region=region, nom='District Password', code='D-PWD')
+        self.agence = Agence.objects.create(
+            nom='Agence Password', district=district, code='AG-PWD'
+        )
+        self.admin.profile.agence = self.agence
+        self.admin.profile.save()
+        self.user.profile.agence = self.agence
+        self.user.profile.save()
 
     def test_change_own_password(self):
         self.client.force_authenticate(user=self.user)
@@ -189,11 +294,19 @@ class UserPasswordApiTests(TestCase):
 
         # L'ancien mot de passe ne fonctionne plus, le nouveau oui
         old_login = self.client.post(
-            '/api/token/', {'username': 'basic', 'password': 'BasicPass123!'}
+            '/api/token/', {
+                'username': 'basic',
+                'password': 'BasicPass123!',
+                'agence_id': self.agence.id,
+            }
         )
         self.assertEqual(old_login.status_code, status.HTTP_401_UNAUTHORIZED)
         new_login = self.client.post(
-            '/api/token/', {'username': 'basic', 'password': 'NewBasicPass456!'}
+            '/api/token/', {
+                'username': 'basic',
+                'password': 'NewBasicPass456!',
+                'agence_id': self.agence.id,
+            }
         )
         self.assertEqual(new_login.status_code, status.HTTP_200_OK)
 
@@ -224,7 +337,11 @@ class UserPasswordApiTests(TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
 
         login = self.client.post(
-            '/api/token/', {'username': 'basic', 'password': 'ResetByAdmin789!'}
+            '/api/token/', {
+                'username': 'basic',
+                'password': 'ResetByAdmin789!',
+                'agence_id': self.agence.id,
+            }
         )
         self.assertEqual(login.status_code, status.HTTP_200_OK)
 
@@ -246,9 +363,18 @@ class UserStatisticsApiTests(TestCase):
         self.user = User.objects.create_user(
             username='statuser', password='StatUserPass123!'
         )
-        User.objects.create_user(
+        inactive = User.objects.create_user(
             username='inactive', password='Inactive123!', is_active=False
         )
+        region = Region.objects.create(nom='Région Stats', code='STA')
+        district = District.objects.create(region=region, nom='District Stats', code='D-STA')
+        agence = Agence.objects.create(
+            nom='Agence Stats', district=district, code='AG-STA'
+        )
+        self.user.profile.agence = agence
+        self.user.profile.save()
+        inactive.profile.agence = agence
+        inactive.profile.save()
 
     def test_statistics_returns_counts(self):
         self.client.force_authenticate(user=self.user)

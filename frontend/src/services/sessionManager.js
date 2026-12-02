@@ -1,4 +1,5 @@
 import { tokenStorage } from './tokenStorage';
+import { clearCache } from './apiCache';
 import axios from 'axios';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api';
@@ -222,6 +223,7 @@ class SessionManager {
   clearSession() {
     this.stopAutoRefresh();
     tokenStorage.clearAll();
+    clearCache();
     this.notifyListeners('session_cleared');
   }
 

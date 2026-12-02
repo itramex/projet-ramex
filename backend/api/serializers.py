@@ -1,15 +1,35 @@
+from rest_framework import serializers
+from geographie.models import Agence
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
-from django.contrib.auth.models import User
+from rest_framework_simplejwt.tokens import RefreshToken
+from users.permissions import is_admin
 
 
 class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
     """Custom JWT serializer to include user role and profile info"""
+    agence_id = serializers.IntegerField(write_only=True, required=True)
     
     def validate(self, attrs):
         data = super().validate(attrs)
-        
-        # Add custom claims
         user = self.user
+        if hasattr(user, 'profile') and not user.profile.actif:
+            raise serializers.ValidationError({'detail': "Ce compte est inactif."})
+
+        agences = Agence.objects.filter(pk=attrs['agence_id'], actif=True)
+        if not is_admin(user):
+            agences = agences.filter(users__actif=True, users__user=user)
+        agence = agences.first()
+        if agence is None:
+            raise serializers.ValidationError(
+                {'agence_id': "Cette agence n'est pas attribuée à ce compte ou est inactive."}
+            )
+
+        # Conserver le périmètre choisi dans le refresh et l'access token.
+        refresh = RefreshToken(data['refresh'])
+        refresh['agence_id'] = agence.pk
+        data['refresh'] = str(refresh)
+        data['access'] = str(refresh.access_token)
+
         data['user'] = {
             'id': user.id,
             'username': user.username,
@@ -31,10 +51,10 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
                     'nom': user.profile.cooperative.nom,
                     'code': user.profile.cooperative.code,
                 }
-            if user.profile.agence:
+            if agence:
                 data['user']['agence'] = {
-                    'id': user.profile.agence.id,
-                    'nom': user.profile.agence.nom,
+                    'id': agence.id,
+                    'nom': agence.nom,
                 }
         else:
             # Default role if no profile
