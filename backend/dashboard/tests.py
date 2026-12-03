@@ -186,7 +186,6 @@ class DashboardAgenceFilterTests(TestCase):
         response = self.client.get('/api/dashboard/production/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['global']['total_parcelles'], 1)
-
         response = self.client.get(
             '/api/dashboard/production/', {'agence': self.agence_1.id}
         )
@@ -264,3 +263,62 @@ class DashboardAgenceFilterTests(TestCase):
         response = self.client.get('/api/dashboard/production/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['global']['total_parcelles'], 1)
+
+
+class DashboardChildrenSchoolingChartTests(TestCase):
+    def setUp(self):
+        from cooperatives.models import Cooperative
+        from geographie.models import Agence, District, Region
+
+        self.client = APIClient()
+        self.user = User.objects.create_user(username='children-chart', password='pass')
+        region = Region.objects.create(nom='Région Enfants', code='REG-ENF')
+        district = District.objects.create(
+            region=region, nom='District Enfants', code='DIST-ENF'
+        )
+        agence = Agence.objects.create(
+            nom='Agence Enfants', code='AG-ENF', district=district
+        )
+        self.user.profile.agence = agence
+        self.user.profile.save()
+        self.client.force_authenticate(user=self.user)
+        cooperative = Cooperative.objects.create(
+            code='COOP-ENF', nom='Coop Enfants', commune='Commune Enfants',
+            agence=agence,
+        )
+        year = datetime.now().year
+        # Preserve the imported aggregate values; save() recalculates them from age slots.
+        Producteur.objects.bulk_create([Producteur(
+            code='P-ENF',
+            nom='Parent',
+            commune='Commune Enfants',
+            village='Village Enfants',
+            sexe='M',
+            actif=True,
+            cooperative=cooperative,
+            nb_enfants_garcons=8,
+            nb_enfants_non_scolarises=2,
+            annee_naissance_enfant_1=year - 5,
+            annee_naissance_enfant_2=year - 5,
+            annee_naissance_enfant_3=year - 6,
+            annee_naissance_enfant_4=year - 6,
+            continue_ecole_enfant_1=False,
+            continue_ecole_enfant_2=False,
+            continue_ecole_enfant_3=False,
+            continue_ecole_enfant_4=False,
+        )])
+
+    def test_age_chart_uses_aggregate_schooling_rate_when_status_slots_are_missing(self):
+        response = self.client.get('/api/dashboard/')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        children = response.data['enfants']
+        self.assertEqual(children['taux_scolarisation'], 75.0)
+        age_group = next(
+            row for row in children['scolarisation_par_age']
+            if row['tranche_age'] == '3-6'
+        )
+        self.assertEqual(age_group['total'], 4)
+        self.assertEqual(age_group['scolarises'], 3)
+        self.assertEqual(age_group['non_scolarises'], 1)
+        self.assertEqual(age_group['taux_scolarisation'], 75.0)

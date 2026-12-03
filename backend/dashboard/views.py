@@ -476,6 +476,19 @@ def dashboard_global(request):
         # Arrondir les nombres de scolarisés
         for age_range in age_groups.keys():
             age_groups[age_range]['scolarises'] = round(age_groups[age_range]['scolarises'])
+
+        # Les années de naissance ne sont renseignées que pour une partie des
+        # enfants importés. Quand les compteurs agrégés sont la source du taux,
+        # répartir ce taux sur les tranches observées évite de traiter les valeurs
+        # de statut manquantes comme des déclarations « non scolarisé ».
+        if scolarisation_methode != 'slots':
+            taux_global = (
+                enfants_scolarises / enfants_en_age_scolaire
+                if enfants_en_age_scolaire > 0 else 0
+            )
+            taux_global = max(0, min(taux_global, 1))
+            for data in age_groups.values():
+                data['scolarises'] = round(data['total'] * taux_global)
         
         # Calculer les taux de scolarisation par tranche d'âge
         scolarisation_par_age = []

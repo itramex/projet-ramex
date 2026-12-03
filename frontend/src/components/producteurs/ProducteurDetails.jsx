@@ -42,7 +42,6 @@ function ProducteurDetails({ producteurId, onClose, onEdit }) {
         { id: 'general', label: 'Général', icon: 'DocumentTextIcon' },
         { id: 'foyer', label: 'Ménages', icon: 'HomeIcon' },
         { id: 'cooperative', label: 'Coopérative', icon: 'UserGroupIcon' },
-        { id: 'hygiene', label: 'Hygiène', icon: 'HeartIcon' },
         { id: 'environnement', label: 'Environnement', icon: 'GlobeAltIcon' },
         { id: 'activites', label: 'Activités', icon: 'BriefcaseIcon' },
 
@@ -187,7 +186,6 @@ function ProducteurDetails({ producteurId, onClose, onEdit }) {
                     {activeSection === 'general' && <GeneralSection producteur={producteur} />}
                     {activeSection === 'foyer' && <FoyerSection producteur={producteur} />}
                     {activeSection === 'cooperative' && <CooperativeSection producteur={producteur} />}
-                    {activeSection === 'hygiene' && <HygieneSection producteur={producteur} />}
                     {activeSection === 'environnement' && <EnvironnementSection producteur={producteur} />}
                     {activeSection === 'activites' && <ActivitesSection producteur={producteur} />}
 
@@ -307,29 +305,31 @@ function GeneralSection({ producteur }) {
 }
 
 function FoyerSection({ producteur }) {
-    // Calculate number of children who should be in school (age 3-18)
-    // Based on birth years from annee_naissance_enfant_1 to annee_naissance_enfant_10
-    const calculateEnfantsDoitScolarises = () => {
-        const currentYear = new Date().getFullYear();
-        let count = 0;
+    const [scolarisationHistorique, setScolarisationHistorique] = useState([]);
+    const [historiqueLoading, setHistoriqueLoading] = useState(true);
+    const [historiqueError, setHistoriqueError] = useState('');
 
-        for (let i = 1; i <= 10; i++) {
-            const birthYear = producteur[`annee_naissance_enfant_${i}`];
-            if (birthYear) {
-                const age = currentYear - birthYear;
-                if (age >= 3 && age <= 18) {
-                    count++;
+    useEffect(() => {
+        let cancelled = false;
+        setHistoriqueLoading(true);
+        setHistoriqueError('');
+        producteurService.getCumuls(producteur.id)
+            .then((response) => {
+                if (!cancelled) {
+                    setScolarisationHistorique(response.data.scolarisation_par_annee || []);
                 }
-            }
-        }
-
-        return count;
-    };
-
-    const enfantsDoitScolarises = calculateEnfantsDoitScolarises();
-    const tauxScolarisation = enfantsDoitScolarises > 0
-        ? Math.round((producteur.nb_enfants_scolarises / enfantsDoitScolarises) * 100)
-        : 0;
+            })
+            .catch((error) => {
+                console.error('Erreur historique scolarisation:', error);
+                if (!cancelled) {
+                    setHistoriqueError("Impossible de charger l'historique de scolarisation.");
+                }
+            })
+            .finally(() => {
+                if (!cancelled) setHistoriqueLoading(false);
+            });
+        return () => { cancelled = true; };
+    }, [producteur.id]);
 
     return (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -348,24 +348,67 @@ function FoyerSection({ producteur }) {
                 <InfoRow label="Total enfants" value={producteur.total_enfants} bold />
             </InfoCard>
 
-            <InfoCard title="Scolarisation" icon="AcademicCapIcon">
-                <InfoRow label="Enfants scolarisés" value={producteur.nb_enfants_scolarises} />
-                <InfoRow label="Enfants non scolarisés" value={producteur.nb_enfants_non_scolarises} />
-                <InfoRow label="Enfants en âge scolaire (3-18 ans)" value={enfantsDoitScolarises} />
-                <InfoRow
-                    label="Taux de scolarisation"
-                    value={`${tauxScolarisation}%`}
-                    bold
-                />
-                {producteur.dotations && (
-                    <InfoRow
-                        label="Kits scolaires reçus"
-                        value={producteur.dotations.filter(d => d.type_dotation === 'kit_scolaire').reduce((acc, cur) => acc + cur.quantite, 0) > 0
-                            ? `Oui (${producteur.dotations.filter(d => d.type_dotation === 'kit_scolaire').reduce((acc, cur) => acc + cur.quantite, 0)})`
-                            : 'Non'}
-                    />
-                )}
-            </InfoCard>
+            <section className="md:col-span-2">
+                <InfoCard title="Historique de la scolarisation" icon="AcademicCapIcon">
+                    {historiqueLoading ? (
+                        <p className="text-sm text-gray-500">Chargement de l'historique...</p>
+                    ) : historiqueError ? (
+                        <p className="text-sm text-red-600">{historiqueError}</p>
+                    ) : (
+                        <div className="overflow-x-auto">
+                            <table className="min-w-full text-sm">
+                                <thead>
+                                    <tr className="border-b border-gray-200">
+                                        <th className="py-2 pr-6 text-left font-semibold text-gray-700">
+                                            Indicateur
+                                        </th>
+                                        {scolarisationHistorique.map((annee) => (
+                                            <th key={annee.annee} className="px-4 py-2 text-center font-semibold text-gray-700">
+                                                {annee.annee}
+                                            </th>
+                                        ))}
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {[
+                                        {
+                                            label: 'Enfants scolarisés',
+                                            value: (annee) => annee.enfants_scolarises,
+                                        },
+                                        {
+                                            label: 'Enfants non scolarisés',
+                                            value: (annee) => annee.enfants_non_scolarises,
+                                        },
+                                        {
+                                            label: 'Enfants en âge scolaire (3-18 ans)',
+                                            value: (annee) => annee.enfants_en_age_scolaire,
+                                        },
+                                        {
+                                            label: 'Taux de scolarisation',
+                                            value: (annee) => `${annee.taux_scolarisation}%`,
+                                        },
+                                        {
+                                            label: 'Kits scolaires reçus',
+                                            value: (annee) => annee.kits_scolaires_recus ? 'Oui' : 'Non',
+                                        },
+                                    ].map((row) => (
+                                        <tr key={row.label} className="border-b border-gray-100 last:border-0">
+                                            <th className="py-2 pr-6 text-left font-medium text-gray-600">
+                                                {row.label}
+                                            </th>
+                                            {scolarisationHistorique.map((annee) => (
+                                                <td key={annee.annee} className="px-4 py-2 text-center text-gray-800">
+                                                    {row.value(annee)}
+                                                </td>
+                                            ))}
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
+                </InfoCard>
+            </section>
         </div>
     );
 }
@@ -409,7 +452,7 @@ function CooperativeSection({ producteur }) {
     );
 }
 
-function HygieneSection({ producteur }) {
+function EnvironnementSection({ producteur }) {
     return (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <InfoCard title="Gestion des déchets" icon="TrashIcon">
@@ -433,13 +476,7 @@ function HygieneSection({ producteur }) {
                 <InfoRow label="Type de centre" value={producteur.type_centre_sante_display || producteur.type_centre_sante || 'Non renseigné'} />
                 <CheckItem label="Assurance santé" checked={producteur.a_assurance_sante} />
             </InfoCard>
-        </div>
-    );
-}
 
-function EnvironnementSection({ producteur }) {
-    return (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <InfoCard title="Protection environnementale" icon="GlobeAltIcon">
                 <CheckItem label="Respecte les dina" checked={producteur.respecte_dina} />
                 <CheckItem label="Participe aux travaux communautaires" checked={producteur.participe_travaux_communautaires} />

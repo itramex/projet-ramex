@@ -6,6 +6,7 @@ Ventile : estimations (parcelles), dotations, AGR, réalisations (bons
 de collecte), scolarisation — par année et par type, avec totaux.
 """
 from django.db.models import Q, Sum
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -16,6 +17,74 @@ from .models import Producteur
 def _f(value):
     """Decimal/None -> float sûr pour sérialisation JSON."""
     return float(value) if value is not None else 0.0
+
+
+def _scolarisation_par_annee(producteur):
+    """Construit l'historique annuel du ménage à partir des snapshots et dotations."""
+    from history.models import ProducteurSnapshot
+
+    annee_actuelle = timezone.localdate().year
+    snapshots = {
+        row['annee']: row
+        for row in ProducteurSnapshot.objects.filter(producteur=producteur).values(
+            'annee',
+            'nb_enfants_scolarises',
+            'nb_enfants_non_scolarises',
+            'taux_scolarisation',
+        )
+    }
+    kits_par_annee = dict(
+        producteur.dotations.filter(type_dotation='kit_scolaire')
+        .values('annee')
+        .annotate(quantite=Sum('quantite'))
+        .values_list('annee', 'quantite')
+    )
+
+    annees_connues = [
+        annee for annee in set(snapshots) | set(kits_par_annee)
+        if annee <= annee_actuelle
+    ]
+    premiere_annee = min([2024, *annees_connues])
+
+    annees = []
+    for annee in range(premiere_annee, annee_actuelle + 1):
+        if annee == annee_actuelle:
+            scolarises = producteur.nb_enfants_scolarises or 0
+            non_scolarises = producteur.nb_enfants_non_scolarises or 0
+            age_scolaire = 0
+            annees_naissance_connues = False
+            for index in range(1, 11):
+                naissance = getattr(producteur, f'annee_naissance_enfant_{index}', None)
+                if naissance:
+                    annees_naissance_connues = True
+                    age = annee - naissance
+                    if 3 <= age <= 18:
+                        age_scolaire += 1
+            if not annees_naissance_connues:
+                age_scolaire = scolarises + non_scolarises
+        else:
+            snapshot = snapshots.get(annee, {})
+            scolarises = snapshot.get('nb_enfants_scolarises') or 0
+            non_scolarises = snapshot.get('nb_enfants_non_scolarises') or 0
+            age_scolaire = scolarises + non_scolarises
+
+        taux_archive = snapshots.get(annee, {}).get('taux_scolarisation')
+        if annee < annee_actuelle and taux_archive is not None:
+            taux = _f(taux_archive)
+        elif age_scolaire > 0:
+            taux = round(scolarises / age_scolaire * 100, 2)
+        else:
+            taux = 0
+        annees.append({
+            'annee': annee,
+            'enfants_scolarises': scolarises,
+            'enfants_non_scolarises': non_scolarises,
+            'enfants_en_age_scolaire': age_scolaire,
+            'taux_scolarisation': taux,
+            'kits_scolaires_recus': (kits_par_annee.get(annee) or 0) > 0,
+        })
+
+    return annees
 
 
 def build_cumuls(p):
@@ -97,6 +166,7 @@ def build_cumuls(p):
                         'par_annee': estimations_par_annee, 'par_culture': estimations_par_culture},
         'dotations': {'total': dotations_total, 'par_annee': dotations_par_annee,
                       'par_type': dotations_par_type},
+        'scolarisation_par_annee': _scolarisation_par_annee(p),
         'agr': {'revenu_total': round(agr_total, 2), 'par_annee': agr_par_annee,
                 'par_type': agr_par_type},
         'realisations': {'total_kg': round(real_kg, 3),

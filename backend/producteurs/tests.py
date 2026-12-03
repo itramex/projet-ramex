@@ -696,3 +696,61 @@ class ProducteurResilienceApiTests(TestCase):
         self.assertIsNone(response.data['resilient'])
         self.assertIsNone(response.data['annee_reference'])
 
+
+class ProducteurScolarisationCumulsTests(TestCase):
+    def test_scolarisation_history_aligns_snapshots_and_school_kits_by_year(self):
+        from django.utils import timezone
+        from history.models import ProducteurSnapshot
+        from producteurs.cumuls import build_cumuls
+
+        annee_actuelle = timezone.localdate().year
+        producteur = Producteur.objects.create(
+            code='SCOL01',
+            nom='Scolarisation',
+            commune='Commune Test',
+            sexe='F',
+            actif=True,
+            nb_enfants_scolarises=3,
+            nb_enfants_non_scolarises=1,
+        )
+        ProducteurSnapshot.objects.create(
+            producteur=producteur,
+            annee=2024,
+            code=producteur.code,
+            nom=producteur.nom,
+            commune=producteur.commune,
+            sexe=producteur.sexe,
+            nb_enfants_scolarises=2,
+            nb_enfants_non_scolarises=1,
+            taux_scolarisation=66.67,
+        )
+        Dotation.objects.create(
+            producteur=producteur,
+            type_dotation='kit_scolaire',
+            annee=2024,
+            quantite=2,
+        )
+        Dotation.objects.create(
+            producteur=producteur,
+            type_dotation='kit_scolaire',
+            annee=annee_actuelle,
+            quantite=1,
+        )
+
+        historique = build_cumuls(producteur)['scolarisation_par_annee']
+        par_annee = {row['annee']: row for row in historique}
+
+        self.assertEqual(list(par_annee), list(range(2024, annee_actuelle + 1)))
+        self.assertEqual(par_annee[2024]['enfants_scolarises'], 2)
+        self.assertEqual(par_annee[2024]['enfants_non_scolarises'], 1)
+        self.assertEqual(par_annee[2024]['enfants_en_age_scolaire'], 3)
+        self.assertEqual(par_annee[2024]['taux_scolarisation'], 66.67)
+        self.assertTrue(par_annee[2024]['kits_scolaires_recus'])
+        self.assertEqual(par_annee[annee_actuelle]['enfants_scolarises'], 3)
+        self.assertEqual(par_annee[annee_actuelle]['enfants_non_scolarises'], 1)
+        self.assertEqual(par_annee[annee_actuelle]['enfants_en_age_scolaire'], 4)
+        self.assertTrue(par_annee[annee_actuelle]['kits_scolaires_recus'])
+        if annee_actuelle > 2025:
+            self.assertEqual(par_annee[2025]['enfants_en_age_scolaire'], 0)
+            self.assertFalse(par_annee[2025]['kits_scolaires_recus'])
+
