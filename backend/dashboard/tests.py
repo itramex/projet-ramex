@@ -322,3 +322,46 @@ class DashboardChildrenSchoolingChartTests(TestCase):
         self.assertEqual(age_group['scolarises'], 3)
         self.assertEqual(age_group['non_scolarises'], 1)
         self.assertEqual(age_group['taux_scolarisation'], 75.0)
+
+    def test_dashboard_uses_catalog_name_for_custom_dotation_types(self):
+        from producteurs.models import Dotation, TypeDotation
+
+        type_dotation = TypeDotation.objects.create(
+            code='materiel_test', nom='Matériel agricole'
+        )
+        producteur = Producteur.objects.get(code='P-ENF')
+        Dotation.objects.create(
+            producteur=producteur,
+            type_dotation=type_dotation.code,
+            annee=datetime.now().year,
+            quantite=1,
+        )
+
+        response = self.client.get('/api/dashboard/')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn(
+            {'code': type_dotation.code, 'type': 'Matériel agricole', 'count': 1},
+            response.data['activites']['dotation_types'],
+        )
+
+    def test_programme_stats_merge_agr_fields_without_duplicate_producers(self):
+        producteur = Producteur.objects.get(code='P-ENF')
+        producteur.agr1 = 'Pisciculture'
+        producteur.agr2 = 'Pisciculture'
+        producteur.save(update_fields=['agr1', 'agr2'])
+
+        response = self.client.get('/api/dashboard/')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn(
+            {'type': 'Pisciculture', 'count': 1},
+            response.data['activites']['programme_types'],
+        )
+        self.assertNotIn('AGR1', [item['type'] for item in response.data['activites']['programme_types']])
+
+        producers_response = self.client.get(
+            '/api/producteurs/', {'programme': 'Pisciculture'}
+        )
+        self.assertEqual(producers_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(producers_response.data['count'], 1)

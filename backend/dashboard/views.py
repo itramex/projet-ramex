@@ -8,7 +8,7 @@ from django.http import HttpResponse
 from datetime import datetime, timedelta
 from .models import VillageReference
 
-from producteurs.models import Producteur, AGR, Dotation
+from producteurs.models import Producteur, AGR, Dotation, TypeDotation
 from parcelles.models import Parcelle
 from tracabilite.models import BonCollecte, LotTraitement, Colis, CommandeExport, TracabiliteChain
 
@@ -568,23 +568,49 @@ def dashboard_global(request):
         agr_type = p.agr2.strip() if p.agr2 else ''
         if agr_type:
             agr2_types[agr_type] = agr2_types.get(agr_type, 0) + 1
+
+    programme_producteurs = {}
+    for producteur_id, agr1, agr2 in base_queryset.values_list('id', 'agr1', 'agr2'):
+        for raw_type in (agr1, agr2):
+            programme_type = raw_type.strip() if raw_type else ''
+            if programme_type:
+                key = programme_type.casefold()
+                if key not in programme_producteurs:
+                    programme_producteurs[key] = {
+                        'type': programme_type,
+                        'producteurs': set(),
+                    }
+                programme_producteurs[key]['producteurs'].add(producteur_id)
+    programme_types = [
+        {'type': item['type'], 'count': len(item['producteurs'])}
+        for item in sorted(
+            programme_producteurs.values(),
+            key=lambda item: len(item['producteurs']),
+            reverse=True,
+        )
+    ]
     
     # Compter les producteurs avec dotations (nouveau modèle Dotation)
     producteurs_avec_dotations = base_queryset.filter(dotations__isnull=False).distinct().count()
     
     # Compter les dotations par type
     from producteurs.models import Dotation
-    dotation_types = {}
     # Agrégation DB des dotations par type au lieu de boucle Python
     dotation_aggregates = (
         Dotation.objects.filter(producteur__in=base_queryset)
         .values('type_dotation')
         .annotate(count=Count('id'))
     )
+    type_labels = dict(TypeDotation.objects.filter(
+        code__in=[row['type_dotation'] for row in dotation_aggregates]
+    ).values_list('code', 'nom'))
     dotation_types = {}
     for row in dotation_aggregates:
-        type_label = dict(Dotation._meta.get_field('type_dotation').choices).get(row['type_dotation'], row['type_dotation'])
-        dotation_types[type_label] = row['count']
+        type_label = type_labels.get(row['type_dotation'], row['type_dotation'])
+        dotation_types[row['type_dotation']] = {
+            'type': type_label,
+            'count': row['count'],
+        }
     
     activites_stats = {
         'pratique_elevage': base_queryset.filter(pratique_elevage=True).count(),
@@ -604,7 +630,15 @@ def dashboard_global(request):
         'agr1_types': [{'type': k, 'count': v} for k, v in sorted(agr1_types.items(), key=lambda x: x[1], reverse=True)],
         'agr2_types': [{'type': k, 'count': v} for k, v in sorted(agr2_types.items(), key=lambda x: x[1], reverse=True)],
         # Détails par type de dotation
-        'dotation_types': [{'type': k, 'count': v} for k, v in sorted(dotation_types.items(), key=lambda x: x[1], reverse=True)],
+        'dotation_types': [
+            {'code': code, **stats}
+            for code, stats in sorted(
+                dotation_types.items(),
+                key=lambda item: item[1]['count'],
+                reverse=True,
+            )
+        ],
+        'programme_types': programme_types,
     }
     
     # Statistiques vie communautaire

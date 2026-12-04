@@ -749,15 +749,25 @@ class Producteur(models.Model):
         super().save(*args, **kwargs)
 
 
+class TypeDotation(models.Model):
+    code = models.SlugField(max_length=30, unique=True, verbose_name="Code")
+    nom = models.CharField(max_length=100, unique=True, verbose_name="Nom")
+    actif = models.BooleanField(default=True, verbose_name="Actif")
+    systeme = models.BooleanField(default=False, verbose_name="Type prédéfini")
+    date_creation = models.DateTimeField(auto_now_add=True)
+    date_modification = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Type de dotation"
+        verbose_name_plural = "Types de dotation"
+        ordering = ['nom']
+
+    def __str__(self):
+        return self.nom
+
+
 class Dotation(models.Model):
     """Dotations reçues par producteur, historisées par année"""
-    TYPE_DOTATION_CHOICES = [
-        ('kit_scolaire', 'Kit scolaire'),
-        ('poisson', 'Poisson'),
-        ('volaille', 'Volaille'),
-        ('autre', 'Autre'),
-    ]
-
     producteur = models.ForeignKey(
         Producteur,
         on_delete=models.CASCADE,
@@ -766,7 +776,6 @@ class Dotation(models.Model):
     )
     type_dotation = models.CharField(
         max_length=30,
-        choices=TYPE_DOTATION_CHOICES,
         verbose_name="Type de dotation"
     )
     annee = models.PositiveIntegerField(verbose_name="Année de dotation")

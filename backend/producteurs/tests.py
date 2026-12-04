@@ -1,12 +1,19 @@
 from datetime import timedelta
+import os
+import tempfile
 
+import openpyxl
 from django.contrib.auth.models import User
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
 
-from producteurs.models import Producteur, Dotation, AGR
+from producteurs.models import Producteur, Dotation, TypeDotation, AGR
+from producteurs.import_multi_sheet import ExcelMultiSheetImporter
+from producteurs.serializers import DotationSerializer
+from parcelles.models import Parcelle
+from parcelles.serializers import ParcelleListSerializer
 
 
 class DotationApiTests(TestCase):
@@ -33,6 +40,132 @@ class DotationApiTests(TestCase):
         self.assertIn('cumul_par_type', response.data)
         self.assertEqual(response.data['cumul_par_type'].get('kit_scolaire'), 5)
         self.assertEqual(response.data['cumul_total'], 6)
+
+
+class TypeDotationApiTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.admin = User.objects.create_user(
+            username='type_admin', password='pass', is_staff=True
+        )
+        self.producteur = Producteur.objects.create(
+            code='PT001',
+            nom='Test',
+            prenom='Producteur',
+            commune='Commune A',
+            village='Village A',
+            sexe='M',
+            actif=True,
+        )
+        self.client.force_authenticate(user=self.admin)
+
+    def test_create_and_update_custom_type_and_use_it_for_dotation(self):
+        response = self.client.post('/api/types-dotations/', {'nom': 'Matériel agricole'})
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        code = response.data['code']
+        self.assertEqual(response.data['nom'], 'Matériel agricole')
+        self.assertTrue(
+            TypeDotation.objects.filter(code=code, actif=True).exists(),
+            list(TypeDotation.objects.values('code', 'nom', 'actif')),
+        )
+
+        dotation_response = self.client.post('/api/dotations/', {
+            'producteur': self.producteur.id,
+            'type_dotation': code,
+            'annee': 2025,
+            'quantite': 2,
+            'details': '',
+        })
+        self.assertEqual(dotation_response.status_code, status.HTTP_201_CREATED, dotation_response.data)
+        self.assertEqual(dotation_response.data['type_dotation_nom'], 'Matériel agricole')
+
+
+        update_response = self.client.patch(
+            f"/api/types-dotations/{response.data['id']}/",
+            {'nom': 'Outils agricoles'},
+        )
+        self.assertEqual(update_response.status_code, status.HTTP_200_OK, update_response.data)
+        self.assertEqual(update_response.data['nom'], 'Outils agricoles')
+
+        delete_response = self.client.delete(f"/api/types-dotations/{response.data['id']}/")
+        self.assertEqual(delete_response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertTrue(TypeDotation.objects.filter(pk=response.data['id']).exists())
+
+    def test_unused_custom_type_can_be_deleted(self):
+        type_dotation = TypeDotation.objects.create(code='materiel', nom='Matériel')
+        response = self.client.delete(f'/api/types-dotations/{type_dotation.id}/')
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(TypeDotation.objects.filter(pk=type_dotation.id).exists())
+
+    def test_predefined_type_cannot_be_deactivated(self):
+        type_dotation = TypeDotation.objects.get(code='kit_scolaire')
+        response = self.client.patch(
+            f'/api/types-dotations/{type_dotation.id}/',
+            {'actif': False},
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        type_dotation.refresh_from_db()
+        self.assertTrue(type_dotation.actif)
+
+    def test_dotation_with_legacy_type_without_catalog_entry_can_be_serialized(self):
+        dotation = Dotation.objects.create(
+            producteur=self.producteur,
+            type_dotation='ancien_type',
+            annee=2025,
+            quantite=1,
+        )
+
+        data = DotationSerializer(dotation).data
+
+        self.assertEqual(data['type_dotation_nom'], 'ancien_type')
+
+    def test_non_admin_cannot_create_type(self):
+        user = User.objects.create_user(username='type_reader', password='pass')
+        self.client.force_authenticate(user=user)
+        response = self.client.post('/api/types-dotations/', {'nom': 'Type interdit'})
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+
+class ParcelleCultureImportTests(TestCase):
+    def test_imports_surface_and_feet_from_vokatra_block_for_detached_parcel(self):
+        producteur = Producteur.objects.create(
+            code='PX001',
+            nom='Test',
+            prenom='Producteur',
+            commune='Commune A',
+            village='Village A',
+            sexe='M',
+            actif=True,
+        )
+        workbook = openpyxl.Workbook()
+        worksheet = workbook.active
+        worksheet.title = 'Parcelle'
+        worksheet.append([
+            "Laharan'ny mpamboly (Code prod)",
+            'GPS Latitude P1',
+            'Vokatra 1',
+            'Code parcelle',
+            "Isan'ny fototra",
+            "Velaran'ny tany",
+            'Maridrefy',
+            'Lanjam-bokatra (manta)',
+        ])
+        worksheet.append(['PX001', None, 'Café', 'PX001C1', 140, 2500, 'm²', 20])
+
+        with tempfile.TemporaryDirectory() as directory:
+            file_path = os.path.join(directory, 'parcelles.xlsx')
+            workbook.save(file_path)
+            importer = ExcelMultiSheetImporter(file_path)
+            importer.import_parcelles()
+
+        parcelle = Parcelle.objects.get(code_parcelle='PX001C1', producteur=producteur)
+        self.assertEqual(float(parcelle.dimension_ha), 0.25)
+        self.assertEqual(parcelle.nombre_pieds, 140)
+        self.assertEqual(parcelle.surfaces_par_culture, {'cafe': 0.25})
+        self.assertEqual(parcelle.pieds_par_culture, {'cafe': 140})
+        serialized = ParcelleListSerializer(parcelle).data
+        self.assertEqual(serialized['surfaces_par_culture'], {'cafe': 0.25})
+        self.assertEqual(serialized['pieds_par_culture'], {'cafe': 140})
 
 
 def _make_producteur_data(**overrides):

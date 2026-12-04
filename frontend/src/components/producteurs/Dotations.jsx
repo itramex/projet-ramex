@@ -1,14 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { dotationService, producteurService } from '../../services/api';
+import { dotationService, producteurService, typeDotationService } from '../../services/api';
 import Icon from '../common/Icon';
 
-const TYPE_DOTATIONS = [
-  { value: 'kit_scolaire', label: 'Kit scolaire', color: 'bg-blue-100 text-blue-800' },
-  { value: 'poisson', label: 'Poisson', color: 'bg-cyan-100 text-cyan-800' },
-  { value: 'volaille', label: 'Volaille', color: 'bg-green-100 text-green-800' },
-  { value: 'autre', label: 'Autre', color: 'bg-gray-100 text-gray-800' },
-];
+const CREATE_TYPE_OPTION = '__create_type__';
+const TYPE_DOTATION_DEFAULTS = {
+  kit_scolaire: { label: 'Kit scolaire', color: 'bg-blue-100 text-blue-800' },
+  poisson: { label: 'Poisson', color: 'bg-cyan-100 text-cyan-800' },
+  volaille: { label: 'Volaille', color: 'bg-green-100 text-green-800' },
+  autre: { label: 'Autre', color: 'bg-gray-100 text-gray-800' },
+};
 
 // Méthodes de calcul du taux de scolarisation (cascade backend, cf. dashboard)
 const METHODES_SCOLARISATION = {
@@ -29,6 +30,8 @@ function Dotations() {
   // dotations, quantité et bénéficiaires distincts — agrégé côté serveur sur
   // TOUTES les lignes (pas de cumul global : les unités sont hétérogènes).
   const [statsParType, setStatsParType] = useState({});
+  const [typesDotation, setTypesDotation] = useState([]);
+  const [typesError, setTypesError] = useState('');
   const [producteurs, setProducteurs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -46,6 +49,15 @@ function Dotations() {
   const [form, setForm] = useState(DEFAULT_FORM);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
+
+  // CRUD des types de dotation
+  const [showTypeCreate, setShowTypeCreate] = useState(false);
+  const [showTypeManager, setShowTypeManager] = useState(false);
+  const [newTypeName, setNewTypeName] = useState('');
+  const [typeSaving, setTypeSaving] = useState(false);
+  const [typeManagerError, setTypeManagerError] = useState('');
+  const [editingTypeId, setEditingTypeId] = useState(null);
+  const [editingTypeName, setEditingTypeName] = useState('');
 
   // Suppression
   const [confirmDelete, setConfirmDelete] = useState(null);
@@ -124,9 +136,21 @@ function Dotations() {
     }
   };
 
+  const loadTypesDotation = async () => {
+    try {
+      const res = await typeDotationService.getAll({ page_size: 100 });
+      setTypesDotation(res.data.results || res.data || []);
+      setTypesError('');
+    } catch (err) {
+      console.error('Erreur chargement des types de dotation:', err);
+      setTypesError('Impossible de charger les types de dotation.');
+    }
+  };
+
   useEffect(() => {
     loadDotations();
     loadProducteurs();
+    loadTypesDotation();
     // Chargement initial uniquement : le rechargement filtré est déjà géré
     // par l'effet debouncé ci-dessous (search/typeFilter/anneeDe/anneeA).
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -225,8 +249,92 @@ function Dotations() {
     }
   };
 
-  const typeLabel = (t) => TYPE_DOTATIONS.find((x) => x.value === t)?.label || t;
-  const typeColor = (t) => TYPE_DOTATIONS.find((x) => x.value === t)?.color || 'bg-gray-100 text-gray-800';
+  const typeLabel = useCallback((code, storedLabel) => (
+    storedLabel ||
+    typesDotation.find((type) => type.code === code)?.nom ||
+    TYPE_DOTATION_DEFAULTS[code]?.label ||
+    code
+  ), [typesDotation]);
+  const typeColor = (code) => TYPE_DOTATION_DEFAULTS[code]?.color || 'bg-gray-100 text-gray-800';
+
+  const handleCreateType = async (e) => {
+    e.preventDefault();
+    const nom = newTypeName.trim();
+    if (!nom) {
+      setTypeManagerError('Saisissez le nom du nouveau type.');
+      return;
+    }
+    setTypeSaving(true);
+    setTypeManagerError('');
+    try {
+      const response = await typeDotationService.create({ nom });
+      setTypesDotation((current) => (
+        current.some((type) => type.id === response.data.id)
+          ? current
+          : [...current, response.data]
+      ));
+      setForm((current) => ({ ...current, type_dotation: response.data.code }));
+      setNewTypeName('');
+      setShowTypeCreate(false);
+    } catch (err) {
+      console.error('Erreur création du type de dotation:', err);
+      setTypeManagerError(
+        err.response?.data?.nom?.[0] ||
+        err.response?.data?.detail ||
+        'Erreur lors de la création du type.'
+      );
+    } finally {
+      setTypeSaving(false);
+    }
+  };
+
+  const handleUpdateType = async (type) => {
+    setTypeSaving(true);
+    setTypeManagerError('');
+    try {
+      await typeDotationService.update(type.id, { nom: editingTypeName.trim() });
+      setEditingTypeId(null);
+      await loadTypesDotation();
+    } catch (err) {
+      console.error('Erreur modification du type de dotation:', err);
+      setTypeManagerError(
+        err.response?.data?.nom?.[0] ||
+        err.response?.data?.detail ||
+        'Erreur lors de la modification du type.'
+      );
+    } finally {
+      setTypeSaving(false);
+    }
+  };
+
+  const handleToggleType = async (type) => {
+    setTypeSaving(true);
+    setTypeManagerError('');
+    try {
+      await typeDotationService.update(type.id, { actif: !type.actif });
+      await loadTypesDotation();
+    } catch (err) {
+      console.error('Erreur de mise à jour du type de dotation:', err);
+      setTypeManagerError(err.response?.data?.detail || 'Erreur lors de la mise à jour du type.');
+    } finally {
+      setTypeSaving(false);
+    }
+  };
+
+  const handleDeleteType = async (type) => {
+    if (!window.confirm(`Supprimer le type « ${type.nom} » ?`)) return;
+    setTypeSaving(true);
+    setTypeManagerError('');
+    try {
+      await typeDotationService.delete(type.id);
+      await loadTypesDotation();
+    } catch (err) {
+      console.error('Erreur suppression du type de dotation:', err);
+      setTypeManagerError(err.response?.data?.detail || 'Impossible de supprimer ce type.');
+    } finally {
+      setTypeSaving(false);
+    }
+  };
 
   // Rubriques présentes (kit scolaire, poisson, volaille, autre) avec leur
   // propre décompte — les cumuls globaux ont été retirés : additionner des
@@ -251,10 +359,15 @@ function Dotations() {
         beneficiaires: v.nb_beneficiaires ?? (v.benef ? v.benef.size : 0),
       };
     });
-    return TYPE_DOTATIONS
-      .filter((t) => norm[t.value])
-      .map((t) => ({ ...t, ...norm[t.value] }));
-  }, [statsParType, dotations]);
+    return Object.entries(norm)
+      .map(([value, stats]) => ({
+        value,
+        label: typeLabel(value),
+        color: typeColor(value),
+        ...stats,
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'fr'));
+  }, [statsParType, dotations, typeLabel]);
 
   const anneesDispo = useMemo(() => {
     const set = new Set(dotations.map((d) => d.annee));
@@ -286,12 +399,21 @@ return (
             Gestion centrale des dotations (kit scolaire, poisson, volaille…) historisées par année
           </p>
         </div>
-        <button
-          onClick={openCreate}
-          className="px-4 py-2 bg-primary-yellow text-dark rounded-lg font-medium hover:bg-yellow-500 transition-colors"
-        >
-          ＋ Nouvelle dotation
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => { setTypeManagerError(''); setShowTypeManager(true); }}
+            className="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg font-medium hover:bg-gray-50 transition-colors"
+          >
+            Gérer les types
+          </button>
+          <button
+            onClick={openCreate}
+            className="px-4 py-2 bg-primary-yellow text-dark rounded-lg font-medium hover:bg-yellow-500 transition-colors"
+          >
+            ＋ Nouvelle dotation
+          </button>
+        </div>
       </div>
 
       {error && (
@@ -498,8 +620,8 @@ return (
           className="text-sm border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary-yellow"
         >
           <option value="">Tous les types</option>
-          {TYPE_DOTATIONS.map((t) => (
-            <option key={t.value} value={t.value}>{t.label}</option>
+          {typesDotation.map((t) => (
+            <option key={t.id} value={t.code}>{t.nom}{!t.actif ? ' (inactif)' : ''}</option>
           ))}
         </select>
         <div className="flex items-center gap-1.5">
@@ -564,7 +686,7 @@ return (
                   </td>
                   <td className="px-4 py-3">
                     <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${typeColor(d.type_dotation)}`}>
-                      {typeLabel(d.type_dotation)}
+                      {typeLabel(d.type_dotation, d.type_dotation_nom)}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-sm text-gray-600">{d.annee}</td>
@@ -618,13 +740,31 @@ return (
                   <label className="block text-sm font-medium text-gray-700 mb-1">Type de dotation *</label>
                   <select
                     value={form.type_dotation}
-                    onChange={(e) => setForm({ ...form, type_dotation: e.target.value })}
+                    onChange={(e) => {
+                      if (e.target.value === CREATE_TYPE_OPTION) {
+                        setNewTypeName('');
+                        setTypeManagerError('');
+                        setShowTypeCreate(true);
+                        return;
+                      }
+                      setForm({ ...form, type_dotation: e.target.value });
+                    }}
                     className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-yellow"
+                    required
                   >
-                    {TYPE_DOTATIONS.map((t) => (
-                      <option key={t.value} value={t.value}>{t.label}</option>
+                    {typesDotation
+                      .filter((type) => type.actif || (editing && type.code === form.type_dotation))
+                      .map((type) => (
+                        <option key={type.id} value={type.code}>{type.nom}</option>
                     ))}
+                    {editing && !typesDotation.some((type) => type.code === form.type_dotation) && (
+                      <option value={form.type_dotation}>
+                        {typeLabel(form.type_dotation, editing.type_dotation_nom)}
+                      </option>
+                    )}
+                    <option value={CREATE_TYPE_OPTION}>＋ Créer un autre type de dotation</option>
                   </select>
+                  {typesError && <p className="mt-1 text-xs text-red-600">{typesError}</p>}
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Année *</label>
@@ -680,6 +820,194 @@ return (
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {showTypeCreate && (
+        <div className="fixed inset-0 z-[60] bg-black bg-opacity-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-lg shadow-2xl max-w-sm w-full p-5">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-bold text-dark">Nouveau type de dotation</h3>
+              <button
+                type="button"
+                onClick={() => setShowTypeCreate(false)}
+                className="text-gray-500 hover:text-gray-800 text-2xl leading-none"
+                aria-label="Fermer"
+              >
+                ×
+              </button>
+            </div>
+            <form onSubmit={handleCreateType}>
+              <label className="block text-sm font-medium text-gray-700 mb-1" htmlFor="new-dotation-type">
+                Nom du type *
+              </label>
+              <input
+                id="new-dotation-type"
+                type="text"
+                value={newTypeName}
+                onChange={(e) => setNewTypeName(e.target.value)}
+                maxLength={100}
+                autoFocus
+                required
+                className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-yellow"
+                placeholder="Ex. Matériel agricole"
+              />
+              {typeManagerError && (
+                <p className="mt-2 text-sm text-red-600">{typeManagerError}</p>
+              )}
+              <div className="flex gap-3 mt-5">
+                <button
+                  type="button"
+                  onClick={() => setShowTypeCreate(false)}
+                  className="flex-1 bg-gray-200 text-gray-800 px-4 py-2 rounded-lg hover:bg-gray-300 font-semibold"
+                >
+                  Annuler
+                </button>
+                <button
+                  type="submit"
+                  disabled={typeSaving}
+                  className="flex-1 bg-primary-yellow text-dark px-4 py-2 rounded-lg hover:bg-yellow-500 font-semibold disabled:opacity-50"
+                >
+                  {typeSaving ? 'Enregistrement…' : 'Créer'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {showTypeManager && (
+        <div className="fixed inset-0 z-50 bg-black bg-opacity-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-lg shadow-2xl max-w-2xl w-full max-h-[85vh] overflow-y-auto">
+            <div className="sticky top-0 bg-white border-b border-gray-200 px-5 py-4 flex justify-between items-center">
+              <div>
+                <h2 className="text-xl font-bold text-dark">Types de dotation</h2>
+                <p className="text-sm text-gray-500">Les types utilisés peuvent être désactivés, mais pas supprimés.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowTypeManager(false)}
+                className="text-gray-500 hover:text-gray-800 text-3xl leading-none"
+                aria-label="Fermer"
+              >
+                ×
+              </button>
+            </div>
+            <div className="p-5">
+              {typeManagerError && (
+                <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">
+                  {typeManagerError}
+                </div>
+              )}
+              {typesError && (
+                <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">
+                  {typesError}
+                </div>
+              )}
+              {typesDotation.length === 0 ? (
+                <p className="py-6 text-center text-gray-500">Aucun type de dotation.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="min-w-full text-sm">
+                    <thead>
+                      <tr className="text-left text-xs text-gray-500 uppercase border-b">
+                        <th className="py-2 pr-3">Nom</th>
+                        <th className="py-2 px-3">Dotations liées</th>
+                        <th className="py-2 px-3">Statut</th>
+                        <th className="py-2 pl-3 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100">
+                      {typesDotation.map((type) => (
+                        <tr key={type.id}>
+                          <td className="py-3 pr-3">
+                            {editingTypeId === type.id ? (
+                              <input
+                                type="text"
+                                value={editingTypeName}
+                                onChange={(e) => setEditingTypeName(e.target.value)}
+                                maxLength={100}
+                                className="w-full px-2 py-1 border border-gray-300 rounded"
+                                aria-label={`Nom du type ${type.nom}`}
+                              />
+                            ) : (
+                              <span className="font-medium text-dark">
+                                {type.nom}{type.systeme ? ' (prédéfini)' : ''}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 px-3">{type.nombre_dotations || 0}</td>
+                          <td className="py-3 px-3">
+                            <span className={type.actif ? 'text-green-700' : 'text-gray-500'}>
+                              {type.actif ? 'Actif' : 'Inactif'}
+                            </span>
+                          </td>
+                          <td className="py-3 pl-3 text-right whitespace-nowrap">
+                            {editingTypeId === type.id ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateType(type)}
+                                  disabled={typeSaving || !editingTypeName.trim()}
+                                  className="text-green-700 hover:text-green-900 font-medium mr-3 disabled:opacity-50"
+                                >
+                                  Enregistrer
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingTypeId(null)}
+                                  className="text-gray-600 hover:text-gray-900 font-medium"
+                                >
+                                  Annuler
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                {!type.systeme && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingTypeId(type.id);
+                                      setEditingTypeName(type.nom);
+                                      setTypeManagerError('');
+                                    }}
+                                    className="text-yellow-700 hover:text-yellow-900 font-medium mr-3"
+                                  >
+                                    Modifier
+                                  </button>
+                                )}
+                                {!type.systeme && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleType(type)}
+                                    disabled={typeSaving}
+                                    className="text-blue-700 hover:text-blue-900 font-medium mr-3 disabled:opacity-50"
+                                  >
+                                    {type.actif ? 'Désactiver' : 'Activer'}
+                                  </button>
+                                )}
+                                {!type.systeme && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteType(type)}
+                                    disabled={typeSaving || type.nombre_dotations > 0}
+                                    title={type.nombre_dotations > 0 ? 'Ce type est utilisé par des dotations' : 'Supprimer le type'}
+                                    className="text-red-600 hover:text-red-800 font-medium disabled:opacity-40 disabled:cursor-not-allowed"
+                                  >
+                                    Supprimer
+                                  </button>
+                                )}
+                              </>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

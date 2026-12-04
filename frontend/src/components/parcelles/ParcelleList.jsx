@@ -17,6 +17,16 @@ import { usePagination } from '../../hooks/usePagination';
 
 const ITEMS_PER_PAGE = 100;
 
+const getParcelleSurface = parcelle =>
+  parcelle.culture_principale === 'vanille'
+    ? parcelle.dimension_ha
+    : parcelle.surfaces_par_culture?.[parcelle.culture_principale] ?? parcelle.dimension_ha;
+
+const getParcellePieds = parcelle =>
+  parcelle.culture_principale === 'vanille'
+    ? parcelle.nombre_pieds
+    : parcelle.pieds_par_culture?.[parcelle.culture_principale] ?? parcelle.nombre_pieds;
+
 function ParcelleList() {
   const [parcelles, setParcelles] = useState([]);
   const [producteurs, setProducteurs] = useState([]);
@@ -608,10 +618,10 @@ function ParcelleList() {
                       )}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-right text-sm text-gray-900">
-                      {parcelle.dimension_ha}
+                      {getParcelleSurface(parcelle)}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-right text-sm text-gray-900">
-                      {parcelle.nombre_pieds}
+                      {getParcellePieds(parcelle)}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-right text-sm text-gray-900">
                       {parcelle.estimation_production_kg}
@@ -740,11 +750,11 @@ function ParcelleList() {
 
                 <div className="grid grid-cols-3 gap-2 pt-2">
                   <div className="text-center p-2 bg-gray-50 rounded">
-                    <p className="text-lg font-bold text-primary-yellow">{parcelle.dimension_ha}</p>
+                    <p className="text-lg font-bold text-primary-yellow">{getParcelleSurface(parcelle)}</p>
                     <p className="text-xs text-gray-600">Ha</p>
                   </div>
                   <div className="text-center p-2 bg-gray-50 rounded">
-                    <p className="text-lg font-bold text-green-600">{parcelle.nombre_pieds}</p>
+                    <p className="text-lg font-bold text-green-600">{getParcellePieds(parcelle)}</p>
                     <p className="text-xs text-gray-600">Pieds</p>
                   </div>
                   <div className="text-center p-2 bg-gray-50 rounded">

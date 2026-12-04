@@ -339,6 +339,25 @@ export const dotationService = {
   getBeneficiaires: (params = {}) => api.get('/dotations/beneficiaires/', { params }),
 };
 
+export const typeDotationService = {
+  getAll: (params = {}) => api.get('/types-dotations/', { params }),
+  create: async (data) => {
+    const response = await api.post('/types-dotations/', data);
+    invalidateByPrefix('/types-dotations/');
+    return response;
+  },
+  update: async (id, data) => {
+    const response = await api.patch(`/types-dotations/${id}/`, data);
+    invalidateByPrefix('/types-dotations/');
+    return response;
+  },
+  delete: async (id) => {
+    const response = await api.delete(`/types-dotations/${id}/`);
+    invalidateByPrefix('/types-dotations/');
+    return response;
+  },
+};
+
 // ========== SERVICE DASHBOARD ==========
 export const dashboardService = {
   getGlobal: (params = {}) => api.get('/dashboard/', { params }),

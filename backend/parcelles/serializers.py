@@ -35,7 +35,8 @@ class ParcelleListSerializer(serializers.ModelSerializer):
             'id', 'code_parcelle', 'numero_parcelle', 'producteur', 'producteur_nom',
             'producteur_code', 'producteur_commune', 'localisation', 'village', 'dimension_ha',
             'annee_creation', 'nombre_pieds', 'type_vanille', 'type_vanille_display', 'culture_principale', 'culture_principale_display', 'cultures_pratiquees',
-            'productions_par_culture', 'estimation_production_kg', 'certifiee', 'type_certification', 'type_certification_display',
+            'productions_par_culture', 'surfaces_par_culture', 'pieds_par_culture',
+            'estimation_production_kg', 'certifiee', 'type_certification', 'type_certification_display',
             'active', 'photo_url', 'annee_plantation', 'age_parcelle', 'date_enregistrement',
             'latitude', 'longitude', 'profil_parcelle', 'profil_parcelle_display', 'distance_habitation', 'distance_habitation_display',
             'type_propriete', 'type_propriete_display', 'distance_km'

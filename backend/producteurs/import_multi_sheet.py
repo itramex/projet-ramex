@@ -629,6 +629,87 @@ class ExcelMultiSheetImporter:
                 })
                 logger.error(f"Erreur ligne {row_idx}: {e}")
     
+    @staticmethod
+    def _norm_header(value):
+        return str(value or '').replace('\u2019', "'").replace('\xa0', ' ').strip().lower()
+
+    @staticmethod
+    def _norm_culture(value):
+        import unicodedata
+        text = str(value).strip().lower()
+        return ''.join(
+            char for char in unicodedata.normalize('NFD', text)
+            if unicodedata.category(char) != 'Mn'
+        )
+
+    @staticmethod
+    def _to_float(value):
+        if value is None or value == '':
+            return None
+        try:
+            return float(str(value).strip().replace(',', '.').replace('\xa0', '').replace(' ', ''))
+        except (ValueError, TypeError):
+            return None
+
+    def _detect_vokatra_blocks(self, headers, max_col):
+        starts = sorted(
+            col for col, header in headers.items()
+            if re.match(r'^vokatra\s*\d+', self._norm_header(header))
+        )
+        blocks = []
+        for index, start in enumerate(starts):
+            end = starts[index + 1] if index + 1 < len(starts) else min(start + 14, max_col + 1)
+            block = {'culture': start, 'code': None, 'pieds': None, 'surface': None,
+                     'unite': None, 'production': None}
+            for col in range(start + 1, end):
+                header = self._norm_header(headers.get(col))
+                if not header:
+                    continue
+                if header.startswith('totaly'):
+                    break
+                if header.startswith('code') and block['code'] is None:
+                    block['code'] = col
+                elif 'fototra' in header and block['pieds'] is None:
+                    block['pieds'] = col
+                elif 'velaran' in header and block['surface'] is None:
+                    block['surface'] = col
+                elif 'maridrefy' in header and block['unite'] is None and block['surface'] is not None:
+                    block['unite'] = col
+                elif 'lanjam' in header and block['production'] is None:
+                    block['production'] = col
+            blocks.append(block)
+        return blocks
+
+    def _extract_vokatra_entries(self, worksheet, row_idx, blocks):
+        entries = []
+        for block in blocks:
+            culture = self.clean_value(worksheet.cell(row_idx, block['culture']).value)
+            if not culture:
+                continue
+
+            def value_for(key):
+                col = block[key]
+                return self.clean_value(worksheet.cell(row_idx, col).value) if col else None
+
+            surface = self._to_float(value_for('surface'))
+            unit = str(value_for('unite') or 'ha').strip().lower()
+            if surface is not None:
+                if 'm2' in unit or 'm²' in unit:
+                    surface /= 10000.0
+                elif unit.startswith('are') or unit == 'a':
+                    surface /= 100.0
+
+            pieds = self._to_float(value_for('pieds'))
+            code = value_for('code')
+            entries.append({
+                'culture': self._norm_culture(culture),
+                'code': str(code).strip() if code else None,
+                'pieds': int(pieds) if pieds and pieds > 0 else 0,
+                'surface': surface if surface and surface > 0 else 0.0,
+                'production': self._to_float(value_for('production')) or 0.0,
+            })
+        return entries
+
     def import_parcelles(self):
         """Importer les parcelles depuis l'onglet Parcelle"""
         if 'Parcelle' not in self.wb.sheetnames:
@@ -681,64 +762,30 @@ class ExcelMultiSheetImporter:
                 # This must happen BEFORE iterating through P1, P2, P3... parcels
                 # to ensure we can map Vokatra crops to the correct parcels
                 
-                import unicodedata
                 productions_by_parcelle_code = {}
-                
-                # Map Vokatra columns to their corresponding Code Parcelle columns
-                vokatra_to_code_mapping = [
-                    ('Vokatra 1', 'Lanjam-bokatra (manta)1', 'Code Parcelle'),
-                    ('Vokatra 2', 'Lanjam-bokatra (manta)', 'Code parcelle'),
-                    ('Vokatra 3', 'Lanjam-bokatra (manta).1', None),
-                    ('Vokatra 4', 'Lanjam-bokatra (manta).2', None),
-                    ('Vokatra 5', 'Lanjam-bokatra (manta).3', None),
-                    ('Vokatra 6', 'Lanjam-bokatra (manta).4', None),
-                ]
-                
-                # Process each Vokatra
-                for culture_col, prod_col, code_col in vokatra_to_code_mapping:
-                    culture_name = row_data.get(culture_col)
-                    production_value = row_data.get(prod_col)
-                    
-                    if not culture_name or not production_value:
-                        continue
-                    
-                    # Normalize culture name
-                    culture_normalized = str(culture_name).strip().lower()
-                    culture_key_norm = ''.join(
-                        c for c in unicodedata.normalize('NFD', culture_normalized) 
-                        if unicodedata.category(c) != 'Mn'
-                    )
-                    
-                    # Parse production value
-                    try:
-                        prod_num = float(production_value)
-                        if prod_num <= 0:
-                            continue
-                    except (ValueError, TypeError):
-                        continue
-                    
-                    # Determine target parcel code
-                    if code_col:
-                        # Try to get the specific parcel code
-                        target_code_raw = row_data.get(code_col)
-                        if target_code_raw and str(target_code_raw).strip():
-                            # Use the specified code
-                            target_code = str(target_code_raw).strip()
-                        else:
-                            # Empty -> assign to main parcel (P1)
-                            target_code = f'{code_prod}-P1'
-                    else:
-                        # No code column -> default to P1
-                        target_code = f'{code_prod}-P1'
-                    
-                    # Add to productions_by_parcelle_code
-                    if target_code not in productions_by_parcelle_code:
-                        productions_by_parcelle_code[target_code] = {}
-                    
-                    if culture_key_norm in productions_by_parcelle_code[target_code]:
-                        productions_by_parcelle_code[target_code][culture_key_norm] += prod_num
-                    else:
-                        productions_by_parcelle_code[target_code][culture_key_norm] = prod_num
+                surfaces_by_parcelle_code = {}
+                pieds_by_parcelle_code = {}
+                vokatra_blocks = self._detect_vokatra_blocks(headers, ws.max_column)
+
+                for entry in self._extract_vokatra_entries(ws, row_idx, vokatra_blocks):
+                    target_code = entry['code'] or f'{code_prod}-P1'
+                    culture = entry['culture']
+
+                    if entry['production'] > 0:
+                        productions_by_parcelle_code.setdefault(target_code, {})
+                        productions_by_parcelle_code[target_code][culture] = (
+                            productions_by_parcelle_code[target_code].get(culture, 0) + entry['production']
+                        )
+                    if entry['surface'] > 0:
+                        surfaces_by_parcelle_code.setdefault(target_code, {})
+                        surfaces_by_parcelle_code[target_code][culture] = (
+                            surfaces_by_parcelle_code[target_code].get(culture, 0) + entry['surface']
+                        )
+                    if entry['pieds'] > 0:
+                        pieds_by_parcelle_code.setdefault(target_code, {})
+                        pieds_by_parcelle_code[target_code][culture] = (
+                            pieds_by_parcelle_code[target_code].get(culture, 0) + entry['pieds']
+                        )
                 
                 # Add Vanille production (always goes to P1)
                 vanille_taona2 = row_data.get('Vanille Totaly vinavinam-bokatra  (kg) taona 2')
@@ -958,17 +1005,21 @@ class ExcelMultiSheetImporter:
                         # Get productions for this specific parcel code
                         p_code = f'{code_prod}-P{p_num}'
                         productions = productions_by_parcelle_code.get(p_code, {})
-                        
-                        # Mark this code as processed (remove from dict)
-                        if p_code in productions_by_parcelle_code:
-                            del productions_by_parcelle_code[p_code]
+                        surfaces = surfaces_by_parcelle_code.pop(p_code, {})
+                        pieds_by_culture = pieds_by_parcelle_code.pop(p_code, {})
+                        productions_by_parcelle_code.pop(p_code, None)
                         
                         # Set production data for this parcel
                         parcelle_data['productions_par_culture'] = productions
+                        if surfaces:
+                            parcelle_data['surfaces_par_culture'] = surfaces
+                        if pieds_by_culture:
+                            parcelle_data['pieds_par_culture'] = pieds_by_culture
                         
                         # Derive cultures_pratiquees and estimation_production_kg
-                        if productions:
-                            parcelle_data['cultures_pratiquees'] = list(productions.keys())
+                        cultures = set(productions) | set(surfaces) | set(pieds_by_culture)
+                        if cultures:
+                            parcelle_data['cultures_pratiquees'] = sorted(cultures)
                             total_prod = sum(productions.values())
                             if total_prod > 0:
                                 parcelle_data['estimation_production_kg'] = Decimal(str(total_prod))
@@ -1068,29 +1119,62 @@ class ExcelMultiSheetImporter:
                         logger.error(f"Erreur parcelle P{p_num} ligne {row_idx}: {e}")
                 
                 # ========== CREATE DETACHED PARCELS ==========
-                # Any remaining codes in productions_by_parcelle_code are detached parcels
-                # that weren't covered by the P1, P2, P3... loop
-                for detached_code, detached_productions in productions_by_parcelle_code.items():
+                # Remaining codes identify detached parcels not covered by the P1, P2... loop.
+                detached_codes = (
+                    set(productions_by_parcelle_code)
+                    | set(surfaces_by_parcelle_code)
+                    | set(pieds_by_parcelle_code)
+                )
+                for detached_code in sorted(detached_codes):
                     try:
-                        # Derive culture principale from the crops
-                        culture_principale = 'autre'
-                        if detached_productions:
-                            # Use the first crop as the main culture
-                            first_culture = list(detached_productions.keys())[0]
-                            culture_principale = first_culture
+                        detached_productions = productions_by_parcelle_code.get(detached_code, {})
+                        detached_surfaces = surfaces_by_parcelle_code.get(detached_code, {})
+                        detached_pieds = pieds_by_parcelle_code.get(detached_code, {})
+                        existing_parcelle = Parcelle.objects.filter(code_parcelle=detached_code).first()
+                        existing_for_producteur = (
+                            existing_parcelle and existing_parcelle.producteur_id == producteur.id
+                        )
+                        if existing_for_producteur:
+                            numero_parcelle = existing_parcelle.numero_parcelle
+                            if not detached_surfaces:
+                                detached_surfaces = existing_parcelle.surfaces_par_culture or {}
+                            if not detached_pieds:
+                                detached_pieds = existing_parcelle.pieds_par_culture or {}
+                        else:
+                            used_numbers = Parcelle.objects.filter(
+                                producteur=producteur
+                            ).values_list('numero_parcelle', flat=True)
+                            numero_parcelle = max([max_parcelles, *used_numbers], default=0) + 1
+
+                        cultures = set(detached_productions) | set(detached_surfaces) | set(detached_pieds)
+                        culture_principale = next(iter(sorted(cultures)), 'autre')
+                        if surfaces_by_parcelle_code.get(detached_code):
+                            dimension_ha = Decimal(str(sum(detached_surfaces.values())))
+                        elif existing_for_producteur:
+                            dimension_ha = existing_parcelle.dimension_ha
+                        else:
+                            dimension_ha = Decimal('0')
+                        if pieds_by_parcelle_code.get(detached_code):
+                            nombre_pieds = sum(detached_pieds.values())
+                        elif existing_for_producteur:
+                            nombre_pieds = existing_parcelle.nombre_pieds
+                        else:
+                            nombre_pieds = 0
                         
                         # Create minimal parcel data
                         detached_parcelle_data = {
                             'producteur': producteur,
-                            'numero_parcelle': 0,  # Detached parcels don't have a number
+                            'numero_parcelle': numero_parcelle,
                             'code_parcelle': detached_code,
                             'active': True,
                             'localisation': 'Non renseigné',
                             'culture_principale': culture_principale,
                             'productions_par_culture': detached_productions,
-                            'cultures_pratiquees': list(detached_productions.keys()),
-                            'dimension_ha': Decimal('0'),  # Required field
-                            'nombre_pieds': 0,  # Required field
+                            'cultures_pratiquees': sorted(cultures),
+                            'surfaces_par_culture': detached_surfaces,
+                            'pieds_par_culture': detached_pieds,
+                            'dimension_ha': dimension_ha,
+                            'nombre_pieds': nombre_pieds,
                             'type_vanille': 'planifolia',  # Default type
                         }
                         
@@ -1100,7 +1184,7 @@ class ExcelMultiSheetImporter:
                             detached_parcelle_data['estimation_production_kg'] = Decimal(str(total_prod))
                         
                         # Create or update the detached parcel
-                        parcelle, created = Parcelle.objects.update_or_create(
+                        _, created = Parcelle.objects.update_or_create(
                             code_parcelle=detached_code,
                             defaults=detached_parcelle_data
                         )

@@ -1,7 +1,7 @@
 from rest_framework import serializers
+from django.utils.text import slugify
 from datetime import datetime
-from .models import Producteur, AGR
-from .models import Dotation
+from .models import Producteur, AGR, Dotation, TypeDotation
 from django.contrib.auth.models import User
 from cooperatives.models import Cooperative
 from parcelles.models import Parcelle
@@ -56,18 +56,78 @@ class CooperativeSerializer(serializers.ModelSerializer):
         fields = ['id', 'code', 'nom', 'sigle', 'commune', 'village']
 
 
+class TypeDotationSerializer(serializers.ModelSerializer):
+    actif = serializers.BooleanField(default=True)
+    nombre_dotations = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = TypeDotation
+        fields = [
+            'id', 'code', 'nom', 'actif', 'systeme',
+            'nombre_dotations', 'date_creation', 'date_modification'
+        ]
+        read_only_fields = [
+            'code', 'systeme', 'nombre_dotations', 'date_creation',
+            'date_modification'
+        ]
+
+    def validate_nom(self, value):
+        value = value.strip()
+        if not value:
+            raise serializers.ValidationError("Le nom du type est obligatoire.")
+        if TypeDotation.objects.filter(nom__iexact=value).exclude(
+            pk=getattr(self.instance, 'pk', None)
+        ).exists():
+            raise serializers.ValidationError("Ce type de dotation existe déjà.")
+        if self.instance and self.instance.systeme and value != self.instance.nom:
+            raise serializers.ValidationError("Le nom d'un type prédéfini ne peut pas être modifié.")
+        return value
+
+    def validate_actif(self, value):
+        if self.instance and self.instance.systeme and not value:
+            raise serializers.ValidationError("Un type prédéfini ne peut pas être désactivé.")
+        return value
+
+    def create(self, validated_data):
+        base_code = slugify(validated_data['nom']).replace('-', '_')[:30].strip('_') or 'type'
+        code = base_code
+        suffix = 2
+        while TypeDotation.objects.filter(code=code).exists():
+            suffix_text = f'_{suffix}'
+            code = f'{base_code[:30 - len(suffix_text)]}{suffix_text}'
+            suffix += 1
+        return TypeDotation.objects.create(code=code, **validated_data)
+
+
 class DotationSerializer(serializers.ModelSerializer):
     """Serializer pour les dotations par année"""
     producteur_code = serializers.CharField(source='producteur.code', read_only=True)
     producteur_nom = serializers.CharField(source='producteur.nom_complet', read_only=True)
+    type_dotation = serializers.CharField(max_length=30)
+    type_dotation_nom = serializers.SerializerMethodField()
 
     class Meta:
         model = Dotation
         fields = [
             'id', 'producteur', 'producteur_code', 'producteur_nom', 'type_dotation',
+            'type_dotation_nom',
             'annee', 'quantite', 'details', 'date_enregistrement', 'date_modification'
         ]
         read_only_fields = ['date_enregistrement', 'date_modification']
+
+    def validate_type_dotation(self, value):
+        if TypeDotation.objects.filter(code=value, actif=True).exists():
+            return value
+        if self.instance and value == self.instance.type_dotation:
+            return value
+        raise serializers.ValidationError("Sélectionnez un type de dotation actif.")
+
+    def get_type_dotation_nom(self, obj):
+        labels = self.context.get('type_dotation_labels')
+        if labels is None:
+            labels = dict(TypeDotation.objects.values_list('code', 'nom'))
+            self.context['type_dotation_labels'] = labels
+        return labels.get(obj.type_dotation, obj.type_dotation)
 
     def validate_annee(self, value):
         """Validation métier: année de dotation obligatoire et cohérente."""

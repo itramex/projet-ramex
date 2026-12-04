@@ -184,6 +184,20 @@ class Parcelle(models.Model):
         verbose_name="Productions estimées par culture (kg)",
         help_text="Dictionnaire des estimations de production par type de culture en kg"
     )
+
+    surfaces_par_culture = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name="Surfaces par culture (Ha)",
+        help_text="Dictionnaire des surfaces en hectares par type de culture"
+    )
+
+    pieds_par_culture = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name="Nombre de pieds par culture",
+        help_text="Dictionnaire du nombre de pieds par type de culture"
+    )
     
     estimation_production_kg = models.DecimalField(
         max_digits=10,
@@ -347,9 +361,15 @@ class Parcelle(models.Model):
             if total > 0:
                 self.estimation_production_kg = total
             
-            # 2. Mettre à jour cultures_pratiquees à partir des clés de productions_par_culture
-            cultures_list = [culture for culture in self.productions_par_culture.keys() if culture]
-            if cultures_list:
-                self.cultures_pratiquees = cultures_list
+        cultures = set(self.cultures_pratiquees or [])
+        for values in (
+            self.productions_par_culture,
+            self.surfaces_par_culture,
+            self.pieds_par_culture,
+        ):
+            if isinstance(values, dict):
+                cultures.update(culture for culture in values if culture)
+        if cultures:
+            self.cultures_pratiquees = sorted(cultures)
         
         super().save(*args, **kwargs)

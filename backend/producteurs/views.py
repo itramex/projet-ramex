@@ -3,12 +3,14 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.pagination import PageNumberPagination
+from rest_framework.exceptions import ValidationError
 from users.permissions import IsAdminOrReadOnly, filtrer_par_agence, scope_par_agence
 from users.models import ActivityLog
 from api.filters import filter_updated_since
 from simple_history.utils import update_change_reason
 from django.db import models, transaction
-from django.db.models import Count, Sum, Avg, Q, F
+from django.db.models import Count, Sum, Avg, Q, F, OuterRef, Subquery, IntegerField, Value
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 from django.http import HttpResponse
@@ -18,7 +20,7 @@ import re
 import pandas as pd
 import logging
 from datetime import datetime, date
-from .models import Producteur, Dotation, AGR
+from .models import Producteur, Dotation, TypeDotation, AGR
 from .cumuls import ProducteurCumulsMixin
 from parcelles.models import Parcelle
 from cooperatives.models import Cooperative
@@ -30,6 +32,7 @@ from .serializers import (
     ProducteurStatistiquesSerializer,
     ProducteurExportSerializer,
     DotationSerializer,
+    TypeDotationSerializer,
     AGRSerializer
 )
 
@@ -207,6 +210,8 @@ class ProducteurHistoriqueMixin:
                 'id': pa.id, 'code': pa.code_parcelle, 'type_vanille': pa.type_vanille,
                 'superficie': float(pa.dimension_ha or 0),
                 'nb_pieds': pa.nombre_pieds or 0,
+                'surfaces_par_culture': pa.surfaces_par_culture or {},
+                'pieds_par_culture': pa.pieds_par_culture or {},
                 'estimation': float(pa.estimation_production_kg or 0),
                 'certifiee': pa.certifiee if hasattr(pa, 'certifiee') else None,
                 'cultures': pa.cultures_pratiquees if hasattr(pa, 'cultures_pratiquees') else None,
@@ -241,9 +246,12 @@ class ProducteurHistoriqueMixin:
         cumul_par_type = {}
         for d in dotations:
             cumul_par_type[d.type_dotation] = cumul_par_type.get(d.type_dotation, 0) + (d.quantite or 0)
+        type_labels = dict(TypeDotation.objects.filter(
+            code__in={d.type_dotation for d in dotations}
+        ).values_list('code', 'nom'))
         dotations_data = [
             {
-                'type': d.get_type_dotation_display() if hasattr(d, 'get_type_dotation_display') else d.type_dotation,
+                'type': type_labels.get(d.type_dotation, d.type_dotation),
                 'annee': d.annee, 'quantite': d.quantite, 'details': d.details,
             }
             for d in dotations
@@ -468,6 +476,13 @@ class ProducteurViewSet(ProducteurHistoriqueMixin, ProducteurCumulsMixin, viewse
         agr2_type = self.request.query_params.get('agr2', None)
         if agr2_type:
             queryset = queryset.filter(agr2__icontains=agr2_type)
+
+        programme_type = self.request.query_params.get('programme', None)
+        if programme_type:
+            queryset = queryset.filter(
+                Q(agr1__icontains=programme_type)
+                | Q(agr2__icontains=programme_type)
+            )
         
         village = self.request.query_params.get('village', None)
         if village:
@@ -1315,6 +1330,41 @@ class ProducteurViewSet(ProducteurHistoriqueMixin, ProducteurCumulsMixin, viewse
             return Response({
                 'error': f'Erreur lors de la lecture du fichier: {str(e)}'
             }, status=status.HTTP_400_BAD_REQUEST)
+
+
+class TypeDotationViewSet(viewsets.ModelViewSet):
+    """CRUD des types de dotation, avec conservation des types utilisés."""
+    serializer_class = TypeDotationSerializer
+    permission_classes = [IsAdminOrReadOnly]
+    dotation_count = (
+        Dotation.objects.filter(type_dotation=OuterRef('code'))
+        .order_by()
+        .values('type_dotation')
+        .annotate(total=Count('id'))
+        .values('total')[:1]
+    )
+    queryset = TypeDotation.objects.annotate(
+        nombre_dotations=Coalesce(
+            Subquery(dotation_count, output_field=IntegerField()),
+            Value(0),
+        )
+    )
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        actif = self.request.query_params.get('actif')
+        if actif is not None:
+            queryset = queryset.filter(actif=actif.lower() == 'true')
+        return queryset
+
+    def perform_destroy(self, instance):
+        if instance.systeme:
+            raise ValidationError("Un type prédéfini ne peut pas être supprimé.")
+        if Dotation.objects.filter(type_dotation=instance.code).exists():
+            raise ValidationError(
+                "Ce type est déjà utilisé par des dotations. Désactivez-le pour le retirer des choix."
+            )
+        instance.delete()
 
 
 class DotationViewSet(viewsets.ModelViewSet):
