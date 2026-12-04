@@ -3,6 +3,8 @@ from django.test import TestCase
 from rest_framework import status
 from rest_framework.test import APIClient
 
+from cooperatives.models import Cooperative
+from geographie.models import Agence, District, Region
 from producteurs.models import Producteur
 from parcelles.models import Parcelle
 
@@ -13,11 +15,25 @@ class ParcelleFilterTests(TestCase):
         self.user = User.objects.create_user(username='tester', password='pass')
         self.client.force_authenticate(user=self.user)
 
+        region = Region.objects.create(nom='Région test', code='REG-T')
+        district = District.objects.create(region=region, nom='District test', code='DIS-T')
+        self.agence = Agence.objects.create(nom='Agence test', code='AG-T', district=district)
+        self.user.profile.agence = self.agence
+        self.user.profile.save()
+        cooperative = Cooperative.objects.create(
+            code='COOP-T',
+            nom='Coopérative test',
+            commune='Commune A',
+            village='Village A',
+            agence=self.agence,
+        )
+
         prod_a = Producteur.objects.create(
             code='PA01',
             nom='ProdA',
             commune='Commune A',
             village='Village A',
+            cooperative=cooperative,
             sexe='M',
             actif=True
         )
@@ -26,6 +42,7 @@ class ParcelleFilterTests(TestCase):
             nom='ProdB',
             commune='Commune B',
             village='Village B',
+            cooperative=cooperative,
             sexe='F',
             actif=True
         )
@@ -34,6 +51,7 @@ class ParcelleFilterTests(TestCase):
             producteur=prod_a,
             numero_parcelle=1,
             code_parcelle='PA01-P1',
+            localisation='Fokontany A',
             dimension_ha=1.2,
             type_vanille='planifolia',
             certifiee=True,
@@ -55,6 +73,8 @@ class ParcelleFilterTests(TestCase):
         data = response.data.get('results', response.data)
         self.assertEqual(len(data), 1)
         self.assertEqual(data[0]['code_parcelle'], 'PA01-P1')
+        self.assertEqual(data[0]['village'], 'Village A')
+        self.assertEqual(data[0]['localisation'], 'Fokontany A')
 
 
 def _make_parcelle_payload(producteur_id, **overrides):

@@ -20,7 +20,7 @@ class ParcelleListSerializer(serializers.ModelSerializer):
     age_parcelle = serializers.ReadOnlyField()
     latitude = serializers.SerializerMethodField()
     longitude = serializers.SerializerMethodField()
-    village = serializers.CharField(source='localisation', read_only=True)
+    village = serializers.CharField(source='producteur.village', read_only=True, allow_null=True)
     type_vanille_display = serializers.CharField(source='get_type_vanille_display', read_only=True)
     culture_principale_display = serializers.CharField(source='get_culture_principale_display', read_only=True)
     profil_parcelle_display = serializers.CharField(source='get_profil_parcelle_display', read_only=True)
