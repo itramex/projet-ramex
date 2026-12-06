@@ -260,7 +260,7 @@ function Sidebar({ sidebarOpen, setSidebarOpen }) {
                 className="h-10 w-10 object-contain"
               />
               <div>
-                <h1 className="text-xl font-bold text-chick-yellow">RE</h1>
+                <h1 className="text-lg font-bold text-chick-yellow">GeoRENTE</h1>
                 <p className="text-xs text-gray-400">Outils de gestion</p>
               </div>
             </div>

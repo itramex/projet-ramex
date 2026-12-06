@@ -118,7 +118,7 @@ function Login() {
             />
           </div>
           <h1 className="text-3xl font-bold text-dark mb-2">
-            Outils de gestion <span className="text-chick-yellow">RE</span>
+            GeoRENTE
           </h1>
         </div>
 

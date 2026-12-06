@@ -39,6 +39,7 @@ describe('Login', () => {
       </MemoryRouter>
     );
 
+    expect(screen.getByRole('heading', { name: 'GeoRENTE' })).toBeInTheDocument();
     await screen.findByRole('option', { name: 'Agence Andapa — Andapa' });
     fireEvent.change(screen.getByLabelText('Quelle agence ?'), {
       target: { value: '7' },
