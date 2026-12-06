@@ -548,6 +548,7 @@ export const formationService = {
   getCertificationsByProducteur: (producteurId) => api.get(`/formations/certifications/par_producteur/?producteur_id=${producteurId}`),
   getCertificationsExpirantBientot: () => api.get('/formations/certifications/expirant_bientot/'),
   getCertificationsHistorique: (params = {}) => api.get('/formations/certifications/historique/', { params }),
+  getProducteurCertificationHistory: (params = {}) => api.get('/formations/certifications/historique-producteurs/', { params }),
 
   // Audits
   getAudits: (params = {}) => api.get('/formations/audits/', { params }),

@@ -447,6 +447,63 @@ class CertificationViewSet(viewsets.ModelViewSet):
             ),
         }
         return Response(stats)
+
+    @action(detail=False, methods=['get'], url_path='historique-producteurs')
+    def historique_producteurs(self, request):
+        """Historique d'obtention des certifications des producteurs."""
+        annee = request.query_params.get('annee')
+        certification = request.query_params.get('certification')
+        if annee and not annee.isdigit():
+            return Response(
+                {'annee': ['Saisissez une année valide.']},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if certification and not certification.isdigit():
+            return Response(
+                {'certification': ['Sélectionnez un type de certification valide.']},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        queryset = self.get_queryset().filter(producteur__isnull=False)
+        if annee:
+            queryset = queryset.filter(date_obtention__year=int(annee))
+
+        from users.permissions import scope_entite_agence
+        annees_queryset = Certification.objects.filter(producteur__isnull=False)
+        annees_queryset, _ = scope_entite_agence(
+            request.user,
+            annees_queryset,
+            lookup_producteur='producteur__cooperative__agence',
+            lookup_cooperative='cooperative__agence',
+        )
+        annees = list(
+            annees_queryset
+            .annotate(annee=ExtractYear('date_obtention'))
+            .values_list('annee', flat=True)
+            .distinct()
+            .order_by('-annee')
+        )
+        producteurs_par_type = list(
+            queryset.values('type_certification_id', 'type_certification__nom')
+            .annotate(producteurs=Count('producteur_id', distinct=True))
+            .order_by('type_certification__nom')
+        )
+
+        historique = queryset
+        if certification:
+            historique = historique.filter(type_certification_id=int(certification))
+        historique = historique.order_by(
+            '-date_obtention', 'producteur__nom', 'producteur__prenom'
+        )
+
+        return Response({
+            'annees': annees,
+            'certifications': CertificationListSerializer(
+                historique, many=True, context={'request': request}
+            ).data,
+            'par_type': producteurs_par_type,
+            'total_producteurs': queryset.values('producteur_id').distinct().count(),
+        })
     
     @action(detail=False, methods=['get'])
     def par_producteur(self, request):

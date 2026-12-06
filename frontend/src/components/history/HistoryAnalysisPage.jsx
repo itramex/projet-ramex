@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import TrendAnalysisDashboard from './TrendAnalysisDashboard';
 import AdhesionsHistoryView from './AdhesionsHistoryView';
+import CertificationHistoryView from './CertificationHistoryView';
 import Card from '../common/Card';
 import Icon from '../common/Icon';
 import { iconMap } from '../../styles/icons';
@@ -16,14 +17,14 @@ function HistoryAnalysisPage() {
           Analyse <span className="text-primary-yellow">Historique</span>
         </h1>
         <p className="text-gray-600">
-          Évolution des productions, revenus AGR, indicateurs sociaux et adhésions
+          Évolution des productions, revenus AGR, indicateurs sociaux, adhésions et certifications
         </p>
       </div>
 
       {/* Navigation Tabs */}
       <Card padding="none" className="mb-6">
         <div className="border-b border-gray-200">
-          <nav className="flex -mb-px">
+          <nav className="flex flex-wrap -mb-px">
             <button
               onClick={() => setActiveView('trends')}
               className={`px-6 py-4 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 ${
@@ -47,6 +48,18 @@ function HistoryAnalysisPage() {
               <Icon name={iconMap.producteur} size="sm" />
               Historique des Adhésions
             </button>
+
+            <button
+              onClick={() => setActiveView('certifications')}
+              className={`px-6 py-4 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 ${
+                activeView === 'certifications'
+                  ? 'border-chick-yellow text-chick-yellow'
+                  : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+              }`}
+            >
+              <Icon name="CheckBadgeIcon" size="sm" />
+              Historique des Certifications
+            </button>
           </nav>
         </div>
       </Card>
@@ -54,6 +67,7 @@ function HistoryAnalysisPage() {
       {/* Content */}
       {activeView === 'trends' && <TrendAnalysisDashboard />}
       {activeView === 'adhesions' && <AdhesionsHistoryView />}
+      {activeView === 'certifications' && <CertificationHistoryView />}
     </div>
   );
 }

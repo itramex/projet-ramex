@@ -229,6 +229,73 @@ class CertificationApiTests(FormationsBaseTestCase):
         self.assertEqual(response.data['expirees'], 1)
         self.assertEqual(response.data['producteurs_certifies'], 1)
 
+    def test_historique_producteurs_filters_by_year_and_type_and_counts_unique_producers(self):
+        from geographie.models import Agence, District, Region
+
+        region = Region.objects.create(nom='SAVA', code='SAV')
+        district = District.objects.create(region=region, nom='Andapa', code='AND')
+        agence = Agence.objects.create(nom='Agence Nord', district=district, code='AN')
+        self.user.profile.agence = agence
+        self.user.profile.save()
+        self.coop.agence = agence
+        self.coop.save()
+        self.producteur.cooperative = self.coop
+        self.producteur.save()
+
+        autre_type = TypeCertification.objects.create(
+            nom='Fair Trade', code='FT', niveau='fair_trade'
+        )
+        autre_producteur = Producteur.objects.create(
+            code='FP02', nom='Ravao', commune='Sambava', sexe='F',
+            cooperative=self.coop,
+        )
+        for date_obtention in (date(2025, 1, 15), date(2025, 6, 15), date(2024, 1, 15)):
+            Certification.objects.create(
+                producteur=self.producteur,
+                type_certification=self.type_cert,
+                date_obtention=date_obtention,
+                date_expiration=date(2028, 1, 15),
+            )
+        Certification.objects.create(
+            producteur=autre_producteur,
+            type_certification=autre_type,
+            date_obtention=date(2025, 3, 15),
+            date_expiration=date(2028, 3, 15),
+        )
+        autre_agence = Agence.objects.create(
+            nom='Agence Sud', district=district, code='AS'
+        )
+        autre_coop = Cooperative.objects.create(
+            code='FCOOP2', nom='Coop Sud', commune='Sambava', agence=autre_agence
+        )
+        producteur_hors_agence = Producteur.objects.create(
+            code='FP03', nom='Hors périmètre', commune='Sambava', sexe='M',
+            cooperative=autre_coop,
+        )
+        Certification.objects.create(
+            producteur=producteur_hors_agence,
+            type_certification=autre_type,
+            date_obtention=date(2023, 3, 15),
+            date_expiration=date(2028, 3, 15),
+        )
+
+        response = self.client.get(
+            '/api/formations/certifications/historique-producteurs/',
+            {'annee': '2025', 'certification': self.type_cert.id},
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertEqual(len(response.data['certifications']), 2)
+        self.assertEqual(response.data['annees'], [2025, 2024])
+        self.assertEqual(response.data['total_producteurs'], 2)
+        self.assertEqual(
+            {
+                row['type_certification_id']: row['producteurs']
+                for row in response.data['par_type']
+            },
+            {self.type_cert.id: 1, autre_type.id: 1},
+        )
+
 
 class AuditNonConformiteApiTests(FormationsBaseTestCase):
     def setUp(self):
