@@ -57,12 +57,18 @@ function AGRHistoryChart({ producteurId, anneeDebut, anneeFin, typesAgr = [] }) 
       if (anneeFin) params.annee_fin = anneeFin;
 
       const response = await historyService.getAGRByProducteur(producteurId, params);
-      
-      // Charger les tendances
-      const trendsResponse = await historyService.getAGRTrendsAnalysis({ producteur_id: producteurId, ...params });
-      
+
+      let trendsData = null;
+      if (response.data?.length) {
+        const trendsResponse = await historyService.getAGRTrendsAnalysis({
+          producteur_id: producteurId,
+          ...params,
+        });
+        trendsData = trendsResponse.data;
+      }
+
       setData(response.data);
-      setTrends(trendsResponse.data);
+      setTrends(trendsData);
     } catch (error) {
       console.error('Erreur lors du chargement des données AGR:', error);
       setError(error.response?.data?.detail || error.message || 'Erreur lors du chargement des données');

@@ -470,6 +470,17 @@ class ProducteurFilterApiTests(TestCase):
         response = self.client.get('/api/producteurs/', {'femme_leader': 'true'})
         self.assertEqual(self._codes(response), ['F001'])
 
+    def test_list_includes_mahavelona_membership_year(self):
+        from producteurs.serializers import ProducteurListSerializer
+
+        producteur = Producteur.objects.get(code='F001')
+        producteur.mahavelona = True
+        producteur.mahavelona_annee = 2026
+
+        data = ProducteurListSerializer(producteur).data
+
+        self.assertEqual(data['mahavelona_annee'], 2026)
+
     def test_filter_village(self):
         response = self.client.get('/api/producteurs/', {'village': 'Andapa'})
         self.assertEqual(self._codes(response), ['F001', 'H002'])
@@ -481,6 +492,130 @@ class ProducteurFilterApiTests(TestCase):
     def test_search_by_nom(self):
         response = self.client.get('/api/producteurs/', {'search': 'rakoto'})
         self.assertEqual(self._codes(response), ['H001'])
+
+
+class MahavelonaProducerListApiTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.user = User.objects.create_user(username='mahavelona-list', password='pass')
+        region = Region.objects.create(nom='Région Mahavelona', code='REG-MH')
+        district = District.objects.create(
+            region=region, nom='District Mahavelona', code='DIS-MH'
+        )
+        agence = Agence.objects.create(
+            nom='Agence Mahavelona', code='AG-MH', district=district
+        )
+        self.user.profile.agence = agence
+        self.user.profile.save()
+        self.client.force_authenticate(user=self.user)
+        cooperative = Cooperative.objects.create(
+            code='COOP-MH',
+            nom='Coopérative Mahavelona',
+            commune='Commune Mahavelona',
+            agence=agence,
+        )
+        other_agence = Agence.objects.create(
+            nom='Autre agence Mahavelona',
+            code='AG-MH-OTHER',
+            district=district,
+        )
+        other_cooperative = Cooperative.objects.create(
+            code='COOP-MH-OTHER',
+            nom='Autre coopérative Mahavelona',
+            commune='Commune Mahavelona',
+            agence=other_agence,
+        )
+
+        Producteur.objects.bulk_create([
+            Producteur(
+                code=f'MH-{number:03d}',
+                nom=f'Producteur {number:03d}',
+                commune='Commune Mahavelona',
+                village='Village Mahavelona',
+                sexe='M',
+                actif=True,
+                cooperative=cooperative,
+                mahavelona=True,
+                mahavelona_annee=2026,
+            )
+            for number in range(1, 22)
+        ])
+        Producteur.objects.create(
+            code='MH-2024',
+            nom='Producteur 2024',
+            commune='Commune Mahavelona',
+            sexe='F',
+            actif=True,
+            cooperative=cooperative,
+            mahavelona=True,
+            mahavelona_annee=2024,
+        )
+        Producteur.objects.create(
+            code='MH-UNKNOWN',
+            nom='Année inconnue',
+            commune='Commune Mahavelona',
+            sexe='F',
+            actif=True,
+            cooperative=cooperative,
+            mahavelona=True,
+        )
+        Producteur.objects.create(
+            code='MH-OUTSIDE',
+            nom='Hors périmètre agence',
+            commune='Commune Mahavelona',
+            sexe='F',
+            actif=True,
+            cooperative=other_cooperative,
+            mahavelona=True,
+            mahavelona_annee=2026,
+        )
+
+    def test_year_endpoint_returns_group_counts(self):
+        response = self.client.get(
+            '/api/producteurs/mahavelona/annees/',
+            {'actif': 'true'},
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertEqual(response.data['total'], 23)
+        self.assertEqual(
+            response.data['annees'],
+            [
+                {'mahavelona_annee': 2026, 'count': 21},
+                {'mahavelona_annee': 2024, 'count': 1},
+                {'mahavelona_annee': None, 'count': 1},
+            ],
+        )
+
+    def test_list_filters_year_and_applies_server_sort_and_twenty_item_pagination(self):
+        params = {
+            'actif': 'true',
+            'mahavelona': 'true',
+            'mahavelona_annee': '2026',
+            'page_size': 20,
+            'ordering': '-code',
+        }
+        first_page = self.client.get('/api/producteurs/', {**params, 'page': 1})
+        second_page = self.client.get('/api/producteurs/', {**params, 'page': 2})
+
+        self.assertEqual(first_page.status_code, status.HTTP_200_OK)
+        self.assertEqual(first_page.data['count'], 21)
+        self.assertEqual(len(first_page.data['results']), 20)
+        self.assertEqual(first_page.data['results'][0]['code'], 'MH-021')
+        self.assertEqual(second_page.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(second_page.data['results']), 1)
+        self.assertEqual(second_page.data['results'][0]['code'], 'MH-001')
+
+        unknown_year = self.client.get(
+            '/api/producteurs/',
+            {
+                'actif': 'true',
+                'mahavelona': 'true',
+                'mahavelona_annee': 'unknown',
+            },
+        )
+        self.assertEqual(unknown_year.data['count'], 1)
+        self.assertEqual(unknown_year.data['results'][0]['code'], 'MH-UNKNOWN')
 
 
 class ProducteurSchoolingStatsTests(TestCase):

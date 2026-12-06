@@ -820,6 +820,15 @@ class ProducteurViewSet(ProducteurHistoriqueMixin, ProducteurCumulsMixin, viewse
         if mahavelona is not None:
             queryset = queryset.filter(mahavelona=mahavelona.lower() == 'true')
 
+        mahavelona_annee = self.request.query_params.get('mahavelona_annee')
+        if mahavelona_annee is not None:
+            if mahavelona_annee.lower() in ('unknown', 'null', 'none'):
+                queryset = queryset.filter(mahavelona_annee__isnull=True)
+            elif mahavelona_annee.isdigit():
+                queryset = queryset.filter(mahavelona_annee=int(mahavelona_annee))
+            else:
+                queryset = queryset.none()
+
         # Filtre par agence RAMEX héritée (via la coopérative) — A-3.
         # IDs multiples séparés par virgules + `none` = orphelins.
         # APRÈS scope_par_agence (#29) : intersection, jamais élargi — A-11.
@@ -893,6 +902,24 @@ class ProducteurViewSet(ProducteurHistoriqueMixin, ProducteurCumulsMixin, viewse
         )
         
         return queryset
+
+    @action(detail=False, methods=['get'], url_path='mahavelona/annees')
+    def mahavelona_annees(self, request):
+        producteurs = self.get_queryset().filter(mahavelona=True)
+        annees = list(
+            producteurs.values('mahavelona_annee')
+            .annotate(count=Count('id', distinct=True))
+        )
+        annees.sort(
+            key=lambda row: (
+                row['mahavelona_annee'] is None,
+                -(row['mahavelona_annee'] or 0),
+            )
+        )
+        return Response({
+            'annees': annees,
+            'total': sum(row['count'] for row in annees),
+        })
 
     def get_serializer_class(self):
         """Sélection du serializer selon l'action"""

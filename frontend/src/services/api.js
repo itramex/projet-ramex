@@ -167,6 +167,7 @@ export const authService = {
 // ========== SERVICE PRODUCTEURS ==========
 export const producteurService = {
   getAll: (params = {}) => api.get('/producteurs/', { params }),
+  getMahavelonaYearCounts: (params = {}) => api.get('/producteurs/mahavelona/annees/', { params }),
   getAllForDropdown: async (params = {}) => {
     const { results } = await fetchAllPages('/producteurs/', params);
     return { data: results };

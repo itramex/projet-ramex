@@ -248,7 +248,7 @@ class ProducteurListSerializer(serializers.ModelSerializer):
             'statut_matrimonial', 'statut_matrimonial_display',
             'niveau_education', 'niveau_education_display',
             'membre_groupement_epargne',
-            'mahavelona', 'a_assurance_sante',
+            'mahavelona', 'mahavelona_annee', 'a_assurance_sante',
             'agr1', 'agr2', 'dotation',
             # Audit
             'date_modification',
