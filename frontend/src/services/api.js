@@ -565,15 +565,49 @@ export const formationService = {
   deleteNonConformite: (id) => api.delete(`/formations/nonconformites/${id}/`),
   resolveNonConformite: (id) => api.post(`/formations/nonconformites/${id}/resoudre/`),
   // Uploads de pièces jointes (#20 : certificat, rapport d'audit, preuve de NC)
-  uploadCertificationPiece: (id, formData) =>
-    api.post(`/formations/certifications/${id}/piece_jointe/`, formData,
-      { headers: { 'Content-Type': 'multipart/form-data' } }),
-  uploadAuditRapport: (id, formData) =>
-    api.post(`/formations/audits/${id}/rapport/`, formData,
-      { headers: { 'Content-Type': 'multipart/form-data' } }),
-  uploadNonConformitePreuve: (id, formData) =>
-    api.post(`/formations/nonconformites/${id}/preuve/`, formData,
-      { headers: { 'Content-Type': 'multipart/form-data' } }),
+  uploadCertificationPiece: async (id, formData) => {
+    const response = await api.post(
+      `/formations/certifications/${id}/piece_jointe/`,
+      formData,
+      { headers: { 'Content-Type': 'multipart/form-data' } }
+    );
+    invalidateByPrefix('/formations/certifications/');
+    return response;
+  },
+  uploadAuditRapport: async (id, formData) => {
+    const response = await api.post(
+      `/formations/audits/${id}/rapport/`,
+      formData,
+      { headers: { 'Content-Type': 'multipart/form-data' } }
+    );
+    invalidateByPrefix('/formations/audits/');
+    return response;
+  },
+  uploadNonConformitePreuve: async (id, formData) => {
+    const response = await api.post(
+      `/formations/nonconformites/${id}/preuve/`,
+      formData,
+      { headers: { 'Content-Type': 'multipart/form-data' } }
+    );
+    invalidateByPrefix('/formations/nonconformites/');
+    return response;
+  },
+  getProducteurPiecesJointes: async (producteurId, typePiece) => {
+    const { results } = await fetchAllPages('/formations/pieces-jointes-producteurs/', {
+      producteur: producteurId,
+      type_piece: typePiece,
+    });
+    return results;
+  },
+  createProducteurPieceJointe: async (formData) => {
+    const response = await api.post(
+      '/formations/pieces-jointes-producteurs/',
+      formData,
+      { headers: { 'Content-Type': 'multipart/form-data' } }
+    );
+    invalidateByPrefix('/formations/pieces-jointes-producteurs/');
+    return response;
+  },
 
   // Activités de certification (Phase 4)
   getAllActivitesCertification: (params = {}) => api.get('/formations/activites-certifications/', { params }),

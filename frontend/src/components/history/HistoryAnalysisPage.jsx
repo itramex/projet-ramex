@@ -2,6 +2,7 @@ import { useState } from 'react';
 import TrendAnalysisDashboard from './TrendAnalysisDashboard';
 import AdhesionsHistoryView from './AdhesionsHistoryView';
 import CertificationHistoryView from './CertificationHistoryView';
+import AttachmentsHistoryView from './AttachmentsHistoryView';
 import Card from '../common/Card';
 import Icon from '../common/Icon';
 import { iconMap } from '../../styles/icons';
@@ -60,6 +61,18 @@ function HistoryAnalysisPage() {
               <Icon name="CheckBadgeIcon" size="sm" />
               Historique des Certifications
             </button>
+
+            <button
+              onClick={() => setActiveView('attachments')}
+              className={`px-6 py-4 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 ${
+                activeView === 'attachments'
+                  ? 'border-chick-yellow text-chick-yellow'
+                  : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+              }`}
+            >
+              <Icon name="PaperClipIcon" size="sm" />
+              Pièces jointes
+            </button>
           </nav>
         </div>
       </Card>
@@ -68,6 +81,7 @@ function HistoryAnalysisPage() {
       {activeView === 'trends' && <TrendAnalysisDashboard />}
       {activeView === 'adhesions' && <AdhesionsHistoryView />}
       {activeView === 'certifications' && <CertificationHistoryView />}
+      {activeView === 'attachments' && <AttachmentsHistoryView />}
     </div>
   );
 }

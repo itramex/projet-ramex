@@ -10,36 +10,21 @@ from django.db.models import Count, Q
 from django.db.models.functions import ExtractYear
 from .models import (
     TypeFormation, Formation, TypeCertification, Certification,
-    AuditCertification, NonConformite, ActiviteCertification,
+    AuditCertification, NonConformite, ProducteurPieceJointe,
+    ActiviteCertification,
 )
 from .serializers import (
     TypeFormationSerializer, FormationSerializer, FormationListSerializer,
     TypeCertificationSerializer, CertificationSerializer, CertificationListSerializer,
-    AuditCertificationSerializer, NonConformiteSerializer, ActiviteCertificationSerializer,
+    AuditCertificationSerializer, NonConformiteSerializer,
+    ProducteurPieceJointeSerializer, ActiviteCertificationSerializer,
 )
 
 from django.core.exceptions import ValidationError
+from .validators import valider_piece_jointe as _valider_piece_jointe
 
 # ==================== Pièces jointes (#20) ====================
 # Certificat de certification, rapport d'audit, preuve de non-conformité.
-PIECE_JOINTE_EXTENSIONS = ('.pdf', '.jpg', '.jpeg', '.png', '.webp', '.doc', '.docx', '.xls', '.xlsx')
-PIECE_JOINTE_TAILLE_MAX = 10 * 1024 * 1024  # 10 Mo
-
-
-def _valider_piece_jointe(fichier):
-    """Valide un fichier uploadé (pièce jointe #20) ; lève ValidationError si invalide."""
-    import os
-    if fichier is None:
-        raise ValidationError("Aucun fichier reçu (champ attendu : 'fichier').")
-    if fichier.size > PIECE_JOINTE_TAILLE_MAX:
-        raise ValidationError("Fichier trop volumineux (maximum 10 Mo).")
-    ext = os.path.splitext(fichier.name or '')[1].lower()
-    if ext not in PIECE_JOINTE_EXTENSIONS:
-        raise ValidationError(
-            "Type de fichier non autorisé. Formats acceptés : PDF, images, Word, Excel."
-        )
-
-
 def _abs_file_url(request, field):
     """URL absolue d'une pièce jointe (ou None). Helper partagé (#20)."""
     if not field:
@@ -795,6 +780,35 @@ class NonConformiteViewSet(viewsets.ModelViewSet):
             'id': nc.id,
             'fichier_preuve_url': _abs_file_url(request, nc.fichier_preuve),
         }, status=status.HTTP_200_OK)
+
+
+class ProducteurPieceJointeViewSet(viewsets.ModelViewSet):
+    queryset = ProducteurPieceJointe.objects.select_related('producteur').all()
+    serializer_class = ProducteurPieceJointeSerializer
+    permission_classes = [IsAuthenticated, CanManageCertificationDD]
+    parser_classes = [MultiPartParser, FormParser]
+    http_method_names = ['get', 'post', 'head', 'options']
+
+    def get_queryset(self):
+        from users.permissions import get_user_agence
+
+        queryset = super().get_queryset()
+        agence = get_user_agence(self.request.user)
+        producteur_id = self.request.query_params.get('producteur')
+        if not agence or not producteur_id or not producteur_id.isdigit():
+            return queryset.none()
+
+        queryset = queryset.filter(
+            producteur__cooperative__agence_id=agence.id,
+            producteur_id=producteur_id,
+        )
+        type_piece = self.request.query_params.get('type_piece')
+        if type_piece:
+            queryset = queryset.filter(type_piece=type_piece)
+        return queryset
+
+    def perform_create(self, serializer):
+        serializer.save(ajoute_par=self.request.user)
 
 
 class ActiviteCertificationViewSet(viewsets.ModelViewSet):

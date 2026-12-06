@@ -4,7 +4,9 @@ from django.test import TestCase
 from rest_framework import status
 from rest_framework.test import APIClient
 
+from cooperatives.models import Cooperative
 from geographie.models import Agence, Commune, District, Region
+from producteurs.models import Producteur
 from users.models import ActivityLog
 
 
@@ -76,6 +78,20 @@ class AuthTokenApiTests(TestCase):
             district=autre_agence.district,
             nom='Commune Admin choisie',
         )
+        cooperative_choisie = Cooperative.objects.create(
+            code='COOP-ADMIN-CHOIX',
+            nom='Coopérative Admin choisie',
+            commune='Commune Admin choisie',
+            agence=autre_agence,
+        )
+        producteur_choisi = Producteur.objects.create(
+            code='PROD-ADMIN-CHOIX',
+            nom='Producteur Admin choisi',
+            commune='Commune Admin choisie',
+            sexe='M',
+            actif=True,
+            cooperative=cooperative_choisie,
+        )
 
         response = self.client.post('/api/token/', {
             'username': 'authuser',
@@ -93,6 +109,12 @@ class AuthTokenApiTests(TestCase):
         self.assertEqual(
             [commune['id'] for commune in communes_response.data['results']],
             [commune_choisie.id],
+        )
+        producteurs_response = self.client.get('/api/producteurs/')
+        self.assertEqual(producteurs_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            [producteur['id'] for producteur in producteurs_response.data['results']],
+            [producteur_choisi.id],
         )
 
     def test_login_requires_an_agence(self):

@@ -292,6 +292,50 @@ class NonConformite(models.Model):
         return f"NC {ref} - {self.type} ({self.statut})"
 
 
+class ProducteurPieceJointe(models.Model):
+    TYPE_PIECE_CHOICES = [
+        ('certificat_resultat', 'Certificat-Résultat'),
+        ('rapport_audit', "Rapport d'audit"),
+        ('suivi_non_conformite', 'Suivi non-conformité et preuve'),
+    ]
+
+    producteur = models.ForeignKey(
+        Producteur,
+        on_delete=models.CASCADE,
+        related_name='pieces_jointes_historique',
+        verbose_name='Producteur',
+    )
+    type_piece = models.CharField(
+        max_length=32,
+        choices=TYPE_PIECE_CHOICES,
+        verbose_name='Type de pièce jointe',
+    )
+    fichier = models.FileField(
+        upload_to='producteurs/pieces_jointes/%Y/%m/',
+        verbose_name='Fichier',
+    )
+    date_ajout = models.DateTimeField(auto_now_add=True, verbose_name="Date d'ajout")
+    ajoute_par = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='pieces_jointes_producteurs',
+        verbose_name='Ajouté par',
+    )
+
+    class Meta:
+        verbose_name = 'Pièce jointe producteur'
+        verbose_name_plural = 'Pièces jointes producteurs'
+        ordering = ['-date_ajout']
+        indexes = [
+            models.Index(fields=['producteur', 'type_piece']),
+        ]
+
+    def __str__(self):
+        return f'{self.get_type_piece_display()} — {self.producteur.code}'
+
+
 class ActiviteCertification(models.Model):
     """
     Activités de mise en œuvre de la certification (pilier Certification).

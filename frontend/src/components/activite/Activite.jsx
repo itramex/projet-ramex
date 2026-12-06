@@ -68,8 +68,6 @@ function Activite() {
         params.agr1 = filterValue;
       } else if (filterType === 'agr2') {
         params.agr2 = filterValue;
-      } else if (filterType === 'programme') {
-        params.programme = filterValue;
       } else if (filterType === 'elevage') {
         params.pratique_elevage = true;
       } else if (filterType === 'peche') {
@@ -171,45 +169,6 @@ function Activite() {
 
     if (!data) return null;
 
-    const dotationCards = (data.activites?.dotation_types || []).map((dotation) => ({
-      key: `dotation-${dotation.code}`,
-      title: dotation.type,
-      count: dotation.count,
-      category: 'Dotation',
-      icon: 'GiftIcon',
-      color: 'text-purple-600',
-      bgColor: 'bg-purple-50',
-      onClick: () => loadProducersByFilter('dotation', dotation.code),
-      unit: 'dotation(s)',
-    }));
-    const programmeCards = (data.activites?.programme_types || []).map((programme) => ({
-      key: `programme-${programme.type}`,
-      title: programme.type,
-      count: programme.count,
-      category: 'Programme',
-      icon: 'BriefcaseIcon',
-      color: 'text-green-600',
-      bgColor: 'bg-green-50',
-      onClick: () => loadProducersByFilter('programme', programme.type),
-      unit: 'producteur(s)',
-    }));
-    const programmesAppuis = [
-      ...dotationCards,
-      ...programmeCards,
-      {
-        key: 'mutuelle-sante',
-        title: 'Mutuelle Santé',
-        count: data.activites?.mahavelona || 0,
-        category: 'Appui',
-        icon: 'HeartIcon',
-        color: 'text-red-600',
-        bgColor: 'bg-red-50',
-        onClick: () => loadProducersByFilter('mahavelona'),
-        unit: 'producteur(s)',
-        percentage: data.activites?.mahavelona_pct || 0,
-      },
-    ];
-
     // ... (rest of dashboard rendering logic)
     // To avoid duplication, I will keep the structure similar to original but wrapped
     return (
@@ -233,32 +192,82 @@ function Activite() {
               Programmes et Appuis
             </h2>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-6">
-              {programmesAppuis.map((programme) => (
-                <Card
-                  key={programme.key}
-                  padding="md"
-                  className="hover:shadow-lg transition-shadow"
-                >
-                  <button
-                    type="button"
-                    onClick={programme.onClick}
-                    className="w-full text-left"
-                  >
-                    <div className={`inline-block p-3 rounded-lg ${programme.bgColor} mb-3`}>
-                      <Icon name={programme.icon} size="md" className={programme.color} />
-                    </div>
-                    <p className="text-xs text-gray-500 mb-1">{programme.category}</p>
-                    <p className={`text-lg font-semibold ${programme.color}`}>{programme.title}</p>
-                    <p className={`text-3xl font-bold ${programme.color}`}>{programme.count}</p>
-                    <p className="text-xs text-gray-500 mt-1">
-                      {programme.percentage != null
-                        ? `${programme.percentage}% des producteurs`
-                        : programme.unit}
-                    </p>
-                  </button>
-                </Card>
-              ))}
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+              <Card padding="md" className="hover:shadow-lg transition-shadow">
+                <div className="inline-block p-3 rounded-lg bg-purple-50 mb-3">
+                  <Icon name="GiftIcon" size="md" className="text-purple-600" />
+                </div>
+                <p className="text-gray-600 text-sm mb-1">Dotation</p>
+                <p className="text-3xl font-bold text-purple-600">{data.activites.dotation || 0}</p>
+                <p className="text-xs text-gray-500 mt-1">{data.activites.dotation_pct || 0}% des producteurs</p>
+                {data.activites.dotation_types && data.activites.dotation_types.length > 0 && (
+                  <div className="mt-3 space-y-1">
+                    {data.activites.dotation_types.slice(0, 3).map((dotation, idx) => (
+                      <button
+                        key={idx}
+                        onClick={() => loadProducersByFilter('dotation', dotation.type)}
+                        className="block w-full text-left text-xs px-2 py-1 bg-purple-100 hover:bg-purple-200 rounded transition-colors"
+                      >
+                        {dotation.type}: {dotation.count}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </Card>
+
+              <Card padding="md" className="hover:shadow-lg transition-shadow">
+                <div className="inline-block p-3 rounded-lg bg-green-50 mb-3">
+                  <Icon name="BriefcaseIcon" size="md" className="text-green-600" />
+                </div>
+                <p className="text-gray-600 text-sm mb-1">AGR 1</p>
+                <p className="text-3xl font-bold text-green-600">{data.activites.agr1 || 0}</p>
+                <p className="text-xs text-gray-500 mt-1">{data.activites.agr1_pct || 0}% des producteurs</p>
+                {data.activites.agr1_types && data.activites.agr1_types.length > 0 && (
+                  <div className="mt-3 space-y-1">
+                    {data.activites.agr1_types.slice(0, 3).map((agr, idx) => (
+                      <button
+                        key={idx}
+                        onClick={() => loadProducersByFilter('agr1', agr.type)}
+                        className="block w-full text-left text-xs px-2 py-1 bg-green-100 hover:bg-green-200 rounded transition-colors"
+                      >
+                        {agr.type}: {agr.count}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </Card>
+
+              <Card padding="md" className="hover:shadow-lg transition-shadow">
+                <div className="inline-block p-3 rounded-lg bg-blue-50 mb-3">
+                  <Icon name="BuildingOfficeIcon" size="md" className="text-blue-600" />
+                </div>
+                <p className="text-gray-600 text-sm mb-1">AGR 2</p>
+                <p className="text-3xl font-bold text-blue-600">{data.activites.agr2 || 0}</p>
+                <p className="text-xs text-gray-500 mt-1">{data.activites.agr2_pct || 0}% des producteurs</p>
+                {data.activites.agr2_types && data.activites.agr2_types.length > 0 && (
+                  <div className="mt-3 space-y-1">
+                    {data.activites.agr2_types.slice(0, 3).map((agr, idx) => (
+                      <button
+                        key={idx}
+                        onClick={() => loadProducersByFilter('agr2', agr.type)}
+                        className="block w-full text-left text-xs px-2 py-1 bg-blue-100 hover:bg-blue-200 rounded transition-colors"
+                      >
+                        {agr.type}: {agr.count}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </Card>
+
+              <ClickableInfoCard
+                title="Mahavelona (Mutuelle Santé)"
+                value={data.activites.mahavelona || 0}
+                icon="HeartIcon"
+                color="text-red-600"
+                bgColor="bg-red-50"
+                subtitle={`${data.activites.mahavelona_pct || 0}% des producteurs`}
+                onClick={() => loadProducersByFilter('mahavelona')}
+              />
             </div>
           </div>
         )}

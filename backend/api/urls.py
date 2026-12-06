@@ -1,8 +1,6 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
-from producteurs.views import (
-    ProducteurViewSet, DotationViewSet, TypeDotationViewSet, AGRViewSet,
-)
+from producteurs.views import ProducteurViewSet, DotationViewSet, AGRViewSet
 from cooperatives.views import CooperativeViewSet
 from chatbot.views import ChatbotView
 from parcelles.views import ParcelleViewSet
@@ -11,7 +9,6 @@ from dashboard.views import dashboard_decisionnel_export
 router = DefaultRouter()
 router.register(r'producteurs', ProducteurViewSet, basename='producteur')
 router.register(r'dotations', DotationViewSet, basename='dotation')
-router.register(r'types-dotations', TypeDotationViewSet, basename='type-dotation')
 router.register(r'agr', AGRViewSet, basename='agr')
 router.register(r'cooperatives', CooperativeViewSet, basename='cooperative')
 router.register(r'parcelles', ParcelleViewSet, basename='parcelle')

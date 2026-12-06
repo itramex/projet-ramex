@@ -1,22 +1,64 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { authService } from '../../services/api';
 import { tokenStorage } from '../../services/tokenStorage';
 
 function Login() {
   const [credentials, setCredentials] = useState({ username: '', password: '' });
+  const [agences, setAgences] = useState([]);
+  const [selectedAgenceId, setSelectedAgenceId] = useState('');
+  const [agencesLoading, setAgencesLoading] = useState(true);
+  const [agencesError, setAgencesError] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const navigate = useNavigate();
 
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadAgences = async () => {
+      try {
+        const response = await authService.getAgences();
+        if (!Array.isArray(response.data)) {
+          throw new Error('La réponse des agences est invalide.');
+        }
+        if (isMounted) {
+          setAgences(response.data);
+        }
+      } catch (loadError) {
+        console.error('Erreur lors du chargement des agences:', loadError);
+        if (isMounted) {
+          setAgencesError('Impossible de charger les agences. Vérifiez la connexion puis actualisez la page.');
+        }
+      } finally {
+        if (isMounted) {
+          setAgencesLoading(false);
+        }
+      }
+    };
+
+    loadAgences();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    if (!selectedAgenceId) {
+      setError('Veuillez sélectionner votre agence.');
+      return;
+    }
     setLoading(true);
 
     try {
-      const response = await authService.login(credentials.username, credentials.password);
+      const response = await authService.login(
+        credentials.username,
+        credentials.password,
+        selectedAgenceId
+      );
 
       // Note: authService.login already handles token storage via tokenStorage.saveTokens()
       // and starts the session manager
@@ -42,8 +84,15 @@ function Login() {
 
       // ✅ Redirection vers le dashboard
       navigate('/dashboard');
-    } catch {
-      setError('Identifiants incorrects. Veuillez réessayer.');
+    } catch (loginError) {
+      const apiError = loginError.response?.data?.agence_id
+        || loginError.response?.data?.detail
+        || loginError.response?.data?.non_field_errors?.[0];
+      setError(
+        typeof apiError === 'string'
+          ? apiError
+          : 'Identifiants incorrects ou agence non autorisée. Veuillez réessayer.'
+      );
     } finally {
       setLoading(false);
     }
@@ -76,7 +125,7 @@ function Login() {
         {/* Form */}
         <form onSubmit={handleSubmit} className="space-y-6">
           {error && (
-            <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg flex items-center gap-2">
+            <div role="alert" className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg flex items-center gap-2">
               <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
                 <path
                   fillRule="evenodd"
@@ -89,8 +138,48 @@ function Login() {
           )}
 
           <div>
-            <label className="block text-gray-700 font-medium mb-2">Nom d'utilisateur</label>
+            <label htmlFor="agence" className="block text-gray-700 font-medium mb-2">
+              Quelle agence ?
+            </label>
+            <select
+              id="agence"
+              name="agence"
+              value={selectedAgenceId}
+              onChange={(e) => {
+                setSelectedAgenceId(e.target.value);
+                setError('');
+              }}
+              disabled={agencesLoading || !!agencesError || agences.length === 0}
+              required
+              className="w-full px-4 py-3 border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-chick-yellow disabled:bg-gray-100"
+            >
+              <option value="" disabled>
+                {agencesLoading
+                  ? 'Chargement des agences...'
+                  : agences.length === 0
+                    ? 'Aucune agence disponible'
+                    : 'Sélectionnez votre agence'}
+              </option>
+              {agences.map((agence) => (
+                <option key={agence.id} value={agence.id}>
+                  {agence.nom}{agence.district_nom ? ` — ${agence.district_nom}` : ''}
+                </option>
+              ))}
+            </select>
+            {agencesError && (
+              <p role="alert" className="mt-2 text-sm text-red-700">{agencesError}</p>
+            )}
+            {!agencesLoading && !agencesError && agences.length === 0 && (
+              <p role="alert" className="mt-2 text-sm text-red-700">
+                Aucune agence active n’est disponible. Contactez un administrateur.
+              </p>
+            )}
+          </div>
+
+          <div>
+            <label htmlFor="username" className="block text-gray-700 font-medium mb-2">Nom d'utilisateur</label>
             <input
+              id="username"
               type="text"
               name="username"
               value={credentials.username}
@@ -102,9 +191,10 @@ function Login() {
           </div>
 
           <div>
-            <label className="block text-gray-700 font-medium mb-2">Mot de passe</label>
+            <label htmlFor="password" className="block text-gray-700 font-medium mb-2">Mot de passe</label>
             <div className="relative">
               <input
+                id="password"
                 type={showPassword ? "text" : "password"}
                 name="password"
                 value={credentials.password}
@@ -152,7 +242,13 @@ function Login() {
 
           <button
             type="submit"
-            disabled={loading}
+            disabled={
+              loading
+              || agencesLoading
+              || !!agencesError
+              || agences.length === 0
+              || !selectedAgenceId
+            }
             className="w-full bg-chick-yellow text-dark font-bold py-3 rounded-lg hover:bg-yellow-500 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
           >
             {loading ? (

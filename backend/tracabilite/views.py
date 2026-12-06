@@ -94,8 +94,6 @@ class BonCollecteViewSet(viewsets.ModelViewSet):
                     Q(producteur__cooperative__agence_id=agence.id)
                     | Q(cooperative__agence_id=agence.id)
                 )
-            else:
-                queryset = queryset.none()
 
         # Filtres
         campagne_id = self.request.query_params.get('campagne')
@@ -238,8 +236,6 @@ class FicheCollecteViewSet(viewsets.ModelViewSet):
                     | Q(bons_collecte__producteur__cooperative__agence_id=agence.id)
                     | Q(bons_collecte__cooperative__agence_id=agence.id)
                 ).distinct()
-            else:
-                queryset = queryset.none()
 
         campagne_id = self.request.query_params.get('campagne')
         if campagne_id:
@@ -292,8 +288,6 @@ class BonTransportViewSet(viewsets.ModelViewSet):
                     Q(cooperative__agence_id=agence.id)
                     | Q(fiche_collecte__cooperative__agence_id=agence.id)
                 )
-            else:
-                queryset = queryset.none()
 
         return queryset.select_related('campagne', 'fiche_collecte', 'cooperative').prefetch_related('details_sacs')
     
@@ -362,8 +356,6 @@ class LotTraitementViewSet(viewsets.ModelViewSet):
                     | Q(bons_transport__cooperative__agence_id=agence.id)
                     | Q(bons_transport__fiche_collecte__cooperative__agence_id=agence.id)
                 ).distinct()
-            else:
-                queryset = queryset.none()
 
         return queryset.select_related('campagne', 'cooperative').prefetch_related('bons_transport')
 
@@ -401,8 +393,6 @@ class ColisViewSet(viewsets.ModelViewSet):
                     | Q(lot_traitement__bons_transport__cooperative__agence_id=agence.id)
                     | Q(lot_traitement__bons_transport__fiche_collecte__cooperative__agence_id=agence.id)
                 ).distinct()
-            else:
-                queryset = queryset.none()
 
         return queryset.select_related('lot_traitement')
     
@@ -484,8 +474,6 @@ class CommandeExportViewSet(viewsets.ModelViewSet):
                     | Q(colis__lot_traitement__bons_transport__cooperative__agence_id=agence.id)
                     | Q(colis__lot_traitement__bons_transport__fiche_collecte__cooperative__agence_id=agence.id)
                 ).distinct()
-            else:
-                queryset = queryset.none()
 
         return queryset.select_related('campagne').prefetch_related('colis')
     
@@ -529,8 +517,6 @@ class TracabiliteChainViewSet(viewsets.ReadOnlyModelViewSet):
             agence = get_user_agence(self.request.user)
             if agence:
                 queryset = queryset.filter(producteur__cooperative__agence_id=agence.id)
-            else:
-                queryset = queryset.none()
         type_trace = self.request.query_params.get('type')
         if type_trace:
             queryset = queryset.filter(type_tracabilite=type_trace)
@@ -568,8 +554,6 @@ class EstimationProductionViewSet(viewsets.ModelViewSet):
             agence = get_user_agence(self.request.user)
             if agence:
                 queryset = queryset.filter(producteur__cooperative__agence_id=agence.id)
-            else:
-                queryset = queryset.none()
 
         type_vanille = self.request.query_params.get('type_vanille')
         if type_vanille:
