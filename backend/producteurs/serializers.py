@@ -278,6 +278,7 @@ class ProducteurDetailSerializer(serializers.ModelSerializer):
     # AGR data
     agr_activities = AGRSerializer(many=True, read_only=True)
     total_revenu_agr = serializers.ReadOnlyField()
+    certifications_cette_annee = serializers.SerializerMethodField()
     
     # Propriétés calculées
     age = serializers.ReadOnlyField()
@@ -310,6 +311,15 @@ class ProducteurDetailSerializer(serializers.ModelSerializer):
             if request:
                 return request.build_absolute_uri(obj.photo.url)
         return None
+
+    def get_certifications_cette_annee(self, obj):
+        from django.utils import timezone
+
+        annee = timezone.localdate().year
+        noms = obj.certifications.filter(
+            date_obtention__year=annee
+        ).values_list('type_certification__nom', flat=True)
+        return {'annee': annee, 'noms': sorted(set(noms))}
 
     # Champs Dotations - Liste des dotations structurées
     dotations = DotationSerializer(many=True, read_only=True)

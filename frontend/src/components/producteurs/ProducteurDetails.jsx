@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { producteurService, formationService, dotationService } from '../../services/api';
+import { producteurService, formationService, dotationService, historyService } from '../../services/api';
 import { CanUpdate } from '../common/PermissionWrapper';
 import Icon from '../common/Icon';
 import Button from '../common/Button';
@@ -12,6 +12,7 @@ function ProducteurDetails({ producteurId, onClose, onEdit }) {
     const [resilience, setResilience] = useState(null);
     const [loading, setLoading] = useState(true);
     const [activeSection, setActiveSection] = useState('general');
+    const [exportingExcel, setExportingExcel] = useState(false);
 
 
     const loadProducteur = useCallback(async () => {
@@ -33,6 +34,26 @@ function ProducteurDetails({ producteurId, onClose, onEdit }) {
     useEffect(() => {
         loadProducteur();
     }, [loadProducteur]);
+
+    const handleExportExcel = async () => {
+        setExportingExcel(true);
+        try {
+            const response = await producteurService.exportExcel(producteurId);
+            const url = window.URL.createObjectURL(response.data);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `producteur_${producteur?.code || producteurId}.xlsx`;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            window.URL.revokeObjectURL(url);
+        } catch (error) {
+            console.error('Erreur export Excel du producteur:', error);
+            alert("Erreur lors de l'export Excel du producteur.");
+        } finally {
+            setExportingExcel(false);
+        }
+    };
 
 
 
@@ -88,7 +109,7 @@ function ProducteurDetails({ producteurId, onClose, onEdit }) {
                             {/* Infos principales */}
                             <div>
                                 <h2 className="text-3xl font-bold mb-2">{producteur.nom_complet}</h2>
-                                <div className="flex gap-4 text-sm">
+                                <div className="flex flex-wrap items-center gap-4 text-sm">
                                     <Badge variant="neutral" size="md">
                                         {producteur.code}
                                     </Badge>
@@ -105,6 +126,11 @@ function ProducteurDetails({ producteurId, onClose, onEdit }) {
                                             {resilience.taux_vente_reference != null
                                                 ? ` · ${Math.round(resilience.taux_vente_reference)} % (${resilience.annee_reference})`
                                                 : ''}
+                                        </Badge>
+                                    )}
+                                    {producteur.certifications_cette_annee?.noms?.length > 0 && (
+                                        <Badge variant="success" size="md" icon="CheckBadgeIcon">
+                                                Certifié en {producteur.certifications_cette_annee.annee} : {producteur.certifications_cette_annee.noms.join(', ')}
                                         </Badge>
                                     )}
                                     {producteur.femme_leader && (
@@ -136,18 +162,30 @@ function ProducteurDetails({ producteurId, onClose, onEdit }) {
                         </div>
 
                         {/* Boutons d'action */}
-                        <div className="flex gap-2">
-                            <CanUpdate>
+                        <div className="flex items-start gap-2">
+                            <div className="flex flex-col items-end gap-2">
+                                <CanUpdate>
+                                    <Button
+                                        onClick={() => onEdit(producteur)}
+                                        variant="primary"
+                                        size="md"
+                                        icon="PencilIcon"
+                                        iconPosition="left"
+                                    >
+                                        Modifier
+                                    </Button>
+                                </CanUpdate>
                                 <Button
-                                    onClick={() => onEdit(producteur)}
-                                    variant="primary"
-                                    size="md"
-                                    icon="PencilIcon"
-                                    iconPosition="left"
+                                    onClick={handleExportExcel}
+                                    variant="secondary"
+                                    size="sm"
+                                    icon="ArrowDownTrayIcon"
+                                    loading={exportingExcel}
+                                    disabled={exportingExcel}
                                 >
-                                    Modifier
+                                    {exportingExcel ? 'Export en cours...' : 'Exporter en Excel'}
                                 </Button>
-                            </CanUpdate>
+                            </div>
                             <button
                                 onClick={onClose}
                                 className="text-white hover:text-primary-yellow transition-colors p-2"
@@ -498,32 +536,140 @@ function EnvironnementSection({ producteur }) {
 
 function ActivitesSection({ producteur }) {
     return (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <InfoCard title="Chasse & Élevage" icon="SparklesIcon">
-                <CheckItem label="Pratique la chasse" checked={producteur.pratique_chasse} />
-                {producteur.pratique_chasse && producteur.animaux_chasses && (
-                    <InfoRow label="Animaux chassés" value={producteur.animaux_chasses} />
-                )}
-                <CheckItem label="Pratique l'élevage" checked={producteur.pratique_elevage} />
-                {producteur.pratique_elevage && producteur.animaux_eleves && (
-                    <InfoRow label="Animaux élevés" value={producteur.animaux_eleves} />
-                )}
-            </InfoCard>
+        <div className="space-y-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <InfoCard title="Chasse & Élevage" icon="SparklesIcon">
+                    <CheckItem label="Pratique la chasse" checked={producteur.pratique_chasse} />
+                    {producteur.pratique_chasse && producteur.animaux_chasses && (
+                        <InfoRow label="Animaux chassés" value={producteur.animaux_chasses} />
+                    )}
+                    <CheckItem label="Pratique l'élevage" checked={producteur.pratique_elevage} />
+                    {producteur.pratique_elevage && producteur.animaux_eleves && (
+                        <InfoRow label="Animaux élevés" value={producteur.animaux_eleves} />
+                    )}
+                </InfoCard>
 
-            <InfoCard title="Activités agricoles" icon="BriefcaseIcon">
-                <CheckItem label="Exploité forêt après 2019" checked={producteur.a_exploite_foret_apres_2019} />
-                <CheckItem label="Pratique le Tavy" checked={producteur.pratique_tavy} />
-                <CheckItem label="Fait du défrichage" checked={producteur.fait_defrichage} />
-                <CheckItem label="Pratique la pêche" checked={producteur.pratique_peche} />
-                {producteur.pratique_peche && (
-                    <>
-                        <CheckItem label="Pêche en mer" checked={producteur.peche_mer} indent />
-                        <CheckItem label="Pêche en eau douce" checked={producteur.peche_eau_douce} indent />
-                        <CheckItem label="Respecte règles de pêche" checked={producteur.respecte_regles_peche} indent />
-                    </>
-                )}
-            </InfoCard>
+                <InfoCard title="Activités agricoles" icon="BriefcaseIcon">
+                    <CheckItem label="Exploité forêt après 2019" checked={producteur.a_exploite_foret_apres_2019} />
+                    <CheckItem label="Pratique le Tavy" checked={producteur.pratique_tavy} />
+                    <CheckItem label="Fait du défrichage" checked={producteur.fait_defrichage} />
+                    <CheckItem label="Pratique la pêche" checked={producteur.pratique_peche} />
+                    {producteur.pratique_peche && (
+                        <>
+                            <CheckItem label="Pêche en mer" checked={producteur.peche_mer} indent />
+                            <CheckItem label="Pêche en eau douce" checked={producteur.peche_eau_douce} indent />
+                            <CheckItem label="Respecte règles de pêche" checked={producteur.respecte_regles_peche} indent />
+                        </>
+                    )}
+                </InfoCard>
+            </div>
+            <AgrHistorySection producteur={producteur} />
         </div>
+    );
+}
+
+function AgrHistorySection({ producteur }) {
+    const [history, setHistory] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState('');
+
+    useEffect(() => {
+        let cancelled = false;
+        setLoading(true);
+        setError('');
+        historyService.getAGRByProducteur(producteur.id)
+            .then((response) => {
+                if (!cancelled) {
+                    setHistory(Array.isArray(response.data) ? response.data : []);
+                }
+            })
+            .catch((requestError) => {
+                console.error('Erreur chargement historique AGR:', requestError);
+                if (!cancelled) {
+                    setError("Impossible de charger l'historique annuel des AGR.");
+                }
+            })
+            .finally(() => {
+                if (!cancelled) setLoading(false);
+            });
+        return () => { cancelled = true; };
+    }, [producteur.id]);
+
+    const currentYear = new Date().getFullYear();
+    const years = [...new Set([
+        ...Array.from({ length: Math.max(0, currentYear - 2023) }, (_, index) => 2024 + index),
+        ...history.map((entry) => entry.annee),
+    ])].sort((a, b) => a - b);
+    const agrByOrder = new Map(
+        (producteur.agr_activities || []).map((agr) => [agr.ordre, agr])
+    );
+    const historyByYear = history.reduce((byYear, entry) => {
+        byYear[entry.annee] = [...(byYear[entry.annee] || []), entry];
+        return byYear;
+    }, {});
+    const formatQuantity = (value, unit) => {
+        const quantity = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(Number(value));
+        return `${quantity}${unit ? ` ${unit}` : ''}`;
+    };
+
+    return (
+        <InfoCard title="Historique annuel des AGR" icon="ChartBarIcon">
+            {loading ? (
+                <p className="text-gray-500 text-sm py-2">Chargement de l'historique...</p>
+            ) : error ? (
+                <p className="text-red-600 text-sm py-2">{error}</p>
+            ) : (
+                <div className="overflow-x-auto">
+                    <table className="min-w-full divide-y divide-gray-200 text-sm">
+                        <thead className="bg-gray-50">
+                            <tr>
+                                {years.map((year) => (
+                                    <th key={year} className="px-4 py-3 text-left font-semibold text-gray-700 whitespace-nowrap">
+                                        {year}
+                                    </th>
+                                ))}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr className="divide-x divide-gray-100">
+                                {years.map((year) => {
+                                    const entries = historyByYear[year] || [];
+                                    return (
+                                        <td key={year} className="px-4 py-3 align-top min-w-52">
+                                            {entries.length === 0 ? (
+                                                <span className="text-gray-400 italic">Vide (rien)</span>
+                                            ) : (
+                                                <ul className="space-y-3">
+                                                    {entries.map((entry) => {
+                                                        const currentAgr = agrByOrder.get(entry.ordre);
+                                                        const unit = currentAgr?.unite_mesure || '';
+                                                        const quantities = [
+                                                            entry.quantite_produite != null && `Produite : ${formatQuantity(entry.quantite_produite, unit)}`,
+                                                            entry.quantite_vendue != null && `Vendue : ${formatQuantity(entry.quantite_vendue, unit)}`,
+                                                            entry.quantite_consommee != null && `Consommée : ${formatQuantity(entry.quantite_consommee, unit)}`,
+                                                        ].filter(Boolean);
+                                                        return (
+                                                            <li key={entry.id} className="border-b border-gray-100 pb-2 last:border-b-0">
+                                                                <p className="font-medium text-gray-800">
+                                                                    AGR {entry.type_agr_display || entry.type_agr}
+                                                                </p>
+                                                                <p className="text-gray-600">
+                                                                    {quantities.length > 0 ? quantities.join(' · ') : 'Quantité non renseignée'}
+                                                                </p>
+                                                            </li>
+                                                        );
+                                                    })}
+                                                </ul>
+                                            )}
+                                        </td>
+                                    );
+                                })}
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            )}
+        </InfoCard>
     );
 }
 

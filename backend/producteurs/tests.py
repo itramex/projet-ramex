@@ -1,4 +1,5 @@
-from datetime import timedelta
+from datetime import date, timedelta
+from io import BytesIO
 import os
 import tempfile
 
@@ -9,11 +10,107 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
 
+from cooperatives.models import Cooperative
+from geographie.models import Agence, District, Region
 from producteurs.models import Producteur, Dotation, TypeDotation, AGR
 from producteurs.import_multi_sheet import ExcelMultiSheetImporter
-from producteurs.serializers import DotationSerializer
+from producteurs.serializers import DotationSerializer, ProducteurDetailSerializer
+from formations.models import Certification, TypeCertification
 from parcelles.models import Parcelle
 from parcelles.serializers import ParcelleListSerializer
+
+
+class ProducteurCertificationSummaryTests(TestCase):
+    def test_detail_includes_only_unique_certification_names_obtained_this_year(self):
+        producteur = Producteur.objects.create(
+            code='PCERT',
+            nom='Test',
+            commune='Commune A',
+            sexe='M',
+            actif=True,
+        )
+        current_year = timezone.localdate().year
+        certification_types = [
+            TypeCertification.objects.create(nom='Bio RAMEX', code='BIO-RAMEX'),
+            TypeCertification.objects.create(nom='Fair Trade', code='FAIR-TRADE'),
+        ]
+        for certification_type in certification_types:
+            Certification.objects.create(
+                producteur=producteur,
+                type_certification=certification_type,
+                date_obtention=date(current_year, 2, 1),
+                date_expiration=date(current_year + 1, 2, 1),
+            )
+        Certification.objects.create(
+            producteur=producteur,
+            type_certification=certification_types[0],
+            date_obtention=date(current_year - 1, 2, 1),
+            date_expiration=date(current_year, 2, 1),
+        )
+
+        data = ProducteurDetailSerializer(producteur).data
+
+        self.assertEqual(data['certifications_cette_annee'], {
+            'annee': current_year,
+            'noms': ['Bio RAMEX', 'Fair Trade'],
+        })
+
+
+class ProducteurExcelExportTests(TestCase):
+    def test_export_returns_workbook_with_all_requested_sections(self):
+        self.client = APIClient()
+        self.user = User.objects.create_user(username='exporter', password='pass', is_staff=True)
+        region = Region.objects.create(nom='Région export', code='REG-EXP')
+        district = District.objects.create(region=region, nom='District export', code='DIS-EXP')
+        agence = Agence.objects.create(nom='Agence export', code='AG-EXP', district=district)
+        self.user.profile.agence = agence
+        self.user.profile.save()
+        cooperative = Cooperative.objects.create(
+            code='COOP-EXP',
+            nom='Coopérative export',
+            commune='Commune export',
+            village='Village export',
+            agence=agence,
+        )
+        producteur = Producteur.objects.create(
+            code='PEXPORT',
+            nom='Producteur',
+            commune='Commune export',
+            village='Village export',
+            sexe='M',
+            actif=True,
+            cooperative=cooperative,
+        )
+        AGR.objects.create(producteur=producteur, type_agr='pisciculture', ordre=1)
+        Dotation.objects.create(
+            producteur=producteur,
+            type_dotation='poisson',
+            annee=timezone.localdate().year,
+            quantite=5,
+        )
+        self.client.force_authenticate(user=self.user)
+
+        response = self.client.get(f'/api/producteurs/{producteur.id}/export-excel/')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            response['Content-Type'],
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+        workbook = openpyxl.load_workbook(BytesIO(response.content), read_only=True)
+        self.assertEqual(workbook.sheetnames, [
+            'Fiche Récap', 'Cumulés', 'Général', 'Ménage', 'Coopérative',
+            'Environnement', 'Activités', 'Indicateurs sociaux', 'Formations', 'Dotations',
+        ])
+        self.assertTrue(any(
+            'PEXPORT' in row for row in workbook['Général'].iter_rows(values_only=True)
+        ))
+        self.assertTrue(any(
+            'Pisciculture' in row for row in workbook['Activités'].iter_rows(values_only=True)
+        ))
+        self.assertTrue(any(
+            'poisson' in row for row in workbook['Dotations'].iter_rows(values_only=True)
+        ))
 
 
 class DotationApiTests(TestCase):

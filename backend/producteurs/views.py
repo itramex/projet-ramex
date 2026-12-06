@@ -307,6 +307,313 @@ class ProducteurHistoriqueMixin:
         }
         return Response(fiche, status=status.HTTP_200_OK)
 
+    @action(detail=True, methods=['get'], url_path='export-excel')
+    def export_excel(self, request, pk=None):
+        """Exporte les informations complètes d'un producteur en classeur multi-onglets."""
+        import json
+        import openpyxl
+        from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+        from openpyxl.styles import Alignment, Font, PatternFill
+
+        from history.models import AGRHistory, SocialIndicatorHistory
+        from .cumuls import build_cumuls
+
+        producteur = self.get_object()
+        workbook = openpyxl.Workbook()
+        recap_sheet = workbook.active
+        recap_sheet.title = 'Fiche Récap'
+
+        def excel_value(value):
+            if value is None:
+                return ''
+            if isinstance(value, bool):
+                return 'Oui' if value else 'Non'
+            if isinstance(value, datetime) and timezone.is_aware(value):
+                return timezone.make_naive(value)
+            if isinstance(value, (dict, list, tuple, set)):
+                return json.dumps(value, ensure_ascii=False, default=str)
+            if hasattr(value, 'name') and not isinstance(value, str):
+                value = value.name
+            if isinstance(value, str):
+                return ILLEGAL_CHARACTERS_RE.sub('', value)
+            return value
+
+        def style_title(sheet, row, last_column):
+            for cell in sheet[row]:
+                if cell.column <= last_column:
+                    cell.fill = PatternFill('solid', fgColor='1F4E78')
+                    cell.font = Font(color='FFFFFF', bold=True)
+            sheet.merge_cells(start_row=row, start_column=1, end_row=row, end_column=last_column)
+
+        def style_headers(sheet, row, last_column):
+            for column in range(1, last_column + 1):
+                cell = sheet.cell(row=row, column=column)
+                cell.fill = PatternFill('solid', fgColor='D9EAF7')
+                cell.font = Font(bold=True, color='1F1F1F')
+                cell.alignment = Alignment(vertical='top', wrap_text=True)
+
+        def append_key_values(sheet, title, rows, include_headers=True):
+            if sheet.max_row > 1 or sheet.cell(1, 1).value is not None:
+                sheet.append([])
+            sheet.append([title, ''])
+            style_title(sheet, sheet.max_row, 2)
+            if include_headers:
+                sheet.append(['Champ', 'Valeur'])
+                style_headers(sheet, sheet.max_row, 2)
+            for label, value in rows:
+                sheet.append([label, excel_value(value)])
+
+        def flatten_mapping(value, prefix=''):
+            flattened = []
+            if isinstance(value, dict):
+                for key, nested in value.items():
+                    flattened.extend(flatten_mapping(nested, f'{prefix}.{key}' if prefix else str(key)))
+            elif isinstance(value, (list, tuple)):
+                if not value:
+                    flattened.append((prefix, ''))
+                else:
+                    for index, nested in enumerate(value, 1):
+                        flattened.extend(flatten_mapping(nested, f'{prefix}[{index}]'))
+            else:
+                flattened.append((prefix, value))
+            return flattened
+
+        def field_value(instance, field):
+            value = getattr(instance, field.name)
+            if field.choices:
+                display = getattr(instance, f'get_{field.name}_display', None)
+                if display:
+                    value = display()
+            elif field.is_relation and value is not None:
+                value = str(value)
+            return value
+
+        def add_producteur_fields(sheet_title, field_names):
+            rows = []
+            for field in Producteur._meta.concrete_fields:
+                if field.name in field_names:
+                    rows.append((str(field.verbose_name).capitalize(), field_value(producteur, field)))
+            sheet = workbook.create_sheet(sheet_title)
+            append_key_values(sheet, sheet_title, rows, include_headers=False)
+            return sheet
+
+        def append_model_table(sheet, title, queryset, model):
+            if sheet.max_row > 1:
+                sheet.append([])
+            fields = list(model._meta.concrete_fields)
+            sheet.append([title])
+            style_title(sheet, sheet.max_row, len(fields))
+            header_row = sheet.max_row + 1
+            sheet.append([str(field.verbose_name).capitalize() for field in fields])
+            style_headers(sheet, header_row, len(fields))
+            records = list(queryset)
+            if not records:
+                sheet.append(['Aucune donnée'])
+                return
+            for record in records:
+                sheet.append([excel_value(field_value(record, field)) for field in fields])
+
+        def append_dict_table(sheet, title, records):
+            if sheet.max_row > 1:
+                sheet.append([])
+            sheet.append([title])
+            style_title(sheet, sheet.max_row, 1)
+            records = list(records)
+            if not records:
+                sheet.append(['Aucune donnée'])
+                return
+            headers = list(records[0].keys())
+            header_row = sheet.max_row + 1
+            sheet.append(headers)
+            style_headers(sheet, header_row, len(headers))
+            for record in records:
+                sheet.append([excel_value(record.get(header)) for header in headers])
+
+        def finish_sheet(sheet):
+            sheet.freeze_panes = 'A2'
+            for column_index, column_cells in enumerate(sheet.columns, 1):
+                column_letter = openpyxl.utils.get_column_letter(column_index)
+                max_length = max(
+                    (len(str(cell.value)) for cell in column_cells if cell.value is not None),
+                    default=10,
+                )
+                sheet.column_dimensions[column_letter].width = min(max(max_length + 2, 12), 45)
+            for row in sheet.iter_rows():
+                for cell in row:
+                    cell.alignment = Alignment(vertical='top', wrap_text=True)
+
+        recap_data = self.fiche(request, pk=producteur.pk).data
+        append_key_values(recap_sheet, 'Fiche récapitulative', flatten_mapping(recap_data), include_headers=True)
+
+        cumuls = build_cumuls(producteur)
+        cumuls_sheet = workbook.create_sheet('Cumulés')
+        append_key_values(
+            cumuls_sheet,
+            'Données cumulées',
+            flatten_mapping(cumuls),
+            include_headers=True,
+        )
+
+        general_fields = {
+            'code', 'nom', 'prenom', 'cin', 'telephone', 'email', 'commune', 'fokontany',
+            'village', 'region', 'district', 'commune_ref', 'fokontany_ref', 'village_ref',
+            'sexe', 'femme_leader', 'niveau_education', 'date_naissance',
+            'statut_matrimonial', 'actif', 'verifie', 'date_verification',
+        }
+        general_sheet = add_producteur_fields('Général', general_fields)
+        append_key_values(
+            general_sheet,
+            'Informations complémentaires',
+            [
+                ('Nom complet', producteur.nom_complet),
+                ('Âge', producteur.age),
+                ('Date d’adhésion à la coopérative', producteur.date_adhesion_cooperative),
+                ('Date de désactivation', producteur.date_desactivation),
+                ('Raison de désactivation', producteur.raison_desactivation),
+                ('Revenu AGR actuel estimé (Ar)', producteur.total_revenu_agr),
+            ],
+        )
+
+        household_fields = {
+            'personne_handicap_foyer', 'autres_enfants_foyer', 'annee_stat_scolarisation',
+            'taux_scolarisation',
+        }
+        household_fields.update(
+            field.name for field in Producteur._meta.concrete_fields
+            if field.name.startswith((
+                'nb_', 'annee_naissance_enfant_', 'niveau_etude_enfant_', 'continue_ecole_enfant_',
+            ))
+        )
+        household_sheet = add_producteur_fields('Ménage', household_fields)
+        append_key_values(
+            household_sheet,
+            'Totaux du ménage',
+            [('Total enfants', producteur.total_enfants)],
+        )
+        append_dict_table(
+            household_sheet,
+            'Historique annuel de scolarisation',
+            cumuls.get('scolarisation_par_annee', []),
+        )
+
+        cooperative_sheet = workbook.create_sheet('Coopérative')
+        if producteur.cooperative_id:
+            append_key_values(
+                cooperative_sheet,
+                'Informations de la coopérative',
+                [
+                    (str(field.verbose_name).capitalize(), field_value(producteur.cooperative, field))
+                    for field in producteur.cooperative._meta.concrete_fields
+                    if field.name != 'id'
+                ],
+                include_headers=True,
+            )
+        else:
+            append_key_values(
+                cooperative_sheet,
+                'Informations de la coopérative',
+                [('Coopérative', 'Aucune')],
+                include_headers=True,
+            )
+        append_key_values(
+            cooperative_sheet,
+            'Rattachement du producteur',
+            [
+                ('Responsabilité', producteur.get_responsabilite_cooperative_display()),
+                ('Date d’adhésion', producteur.date_adhesion_cooperative),
+                ('Membre d’un groupement d’épargne', producteur.membre_groupement_epargne),
+                ('Date d’adhésion au groupement', producteur.date_adhesion_groupement),
+                ('Paysan relais', producteur.paysan_relais),
+                ('Satellite floraison', producteur.satellite_floraison),
+            ],
+        )
+
+        environment_fields = {
+            'a_poubelles_triees', 'types_poubelles', 'dechets_non_eparpilles_maison',
+            'dechets_non_eparpilles_parcelle', 'recyclage_dechets', 'dechets_chimiques_enterres',
+            'lieu_dechets_chimiques', 'fosse_eaux_usees_maison', 'fosse_eaux_usees_champ',
+            'recyclage_eau_pluie', 'wc_maison', 'wc_champ', 'lieu_lavage', 'source_eau',
+            'eau_potable', 'fait_bouillir_eau', 'utilise_sureau', 'autre_traitement_eau',
+            'lave_linge_riviere', 'type_centre_sante', 'a_assurance_sante', 'respecte_dina',
+            'participe_travaux_communautaires', 'participe_protection_environnement',
+            'ne_brule_pas_foret', 'ne_coupe_pas_foret', 'ne_cultive_pas_zone_protegee',
+            'respecte_loi_animaux_proteges', 'utilise_chimiques_autres_cultures',
+            'stocke_chimiques_maison', 'lieu_nettoyage_outils_chimiques',
+        }
+        add_producteur_fields('Environnement', environment_fields)
+
+        activity_fields = {
+            'pratique_chasse', 'animaux_chasses', 'pratique_elevage', 'animaux_eleves',
+            'a_exploite_foret_apres_2019', 'pratique_tavy', 'fait_defrichage', 'pratique_peche',
+            'peche_mer', 'peche_eau_douce', 'respecte_regles_peche', 'dotation', 'agr1', 'agr2',
+            'mahavelona', 'mahavelona_annee', 'mahavelona_criteres_version',
+        }
+        activities_sheet = add_producteur_fields('Activités', activity_fields)
+        append_model_table(
+            activities_sheet,
+            'Activités génératrices de revenus actuelles',
+            producteur.agr_activities.all().order_by('ordre'),
+            AGR,
+        )
+        append_model_table(
+            activities_sheet,
+            'Historique annuel des AGR',
+            AGRHistory.objects.filter(producteur=producteur).order_by('annee', 'ordre'),
+            AGRHistory,
+        )
+
+        social_sheet = workbook.create_sheet('Indicateurs sociaux')
+        append_model_table(
+            social_sheet,
+            'Historique des indicateurs sociaux',
+            SocialIndicatorHistory.objects.filter(producteur=producteur).order_by('annee', 'type_indicateur'),
+            SocialIndicatorHistory,
+        )
+
+        training_sheet = workbook.create_sheet('Formations')
+        append_model_table(
+            training_sheet,
+            'Formations suivies',
+            producteur.formations.select_related('type_formation').order_by('-date_formation'),
+            Formation,
+        )
+        append_model_table(
+            training_sheet,
+            'Certifications',
+            producteur.certifications.select_related('type_certification').order_by('-date_obtention'),
+            Certification,
+        )
+
+        dotations_sheet = workbook.create_sheet('Dotations')
+        append_model_table(
+            dotations_sheet,
+            'Dotations reçues',
+            producteur.dotations.all().order_by('-annee', '-date_enregistrement'),
+            Dotation,
+        )
+
+        for sheet in workbook.worksheets:
+            finish_sheet(sheet)
+
+        timestamp = timezone.now().strftime('%Y%m%d_%H%M%S')
+        safe_code = re.sub(r'[^A-Za-z0-9_-]+', '_', producteur.code)
+        response = HttpResponse(
+            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        )
+        response['Content-Disposition'] = f'attachment; filename="producteur_{safe_code}_{timestamp}.xlsx"'
+        workbook.save(response)
+
+        ActivityLog.log(
+            user=request.user,
+            action='export',
+            description=f'Export Excel de la fiche du producteur {producteur.code}',
+            module='Producteurs',
+            object_type='Producteur',
+            object_id=producteur.id,
+            request=request,
+        )
+        return response
+
     @action(detail=True, methods=['get'], url_path='historique')
     def historique_detail(self, request, pk=None):
         """Retourne l'historique d'un producteur spécifique"""

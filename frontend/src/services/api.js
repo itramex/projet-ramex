@@ -173,6 +173,7 @@ export const producteurService = {
   },
   getById: (id) => api.get(`/producteurs/${id}/`),
   getFiche: (id) => api.get(`/producteurs/${id}/fiche/`),
+  exportExcel: (id) => api.get(`/producteurs/${id}/export-excel/`, { responseType: 'blob' }),
   getCumuls: (id) => api.get(`/producteurs/${id}/cumuls/`),
   getResilience: (id, params = {}) => api.get(`/producteurs/${id}/resilience/`, { params }),
   getVillageCumuls: (village, params = {}) => api.get('/producteurs/cumuls-village/', { params: { village, ...params } }),
