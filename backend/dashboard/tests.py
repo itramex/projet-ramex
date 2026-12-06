@@ -350,6 +350,16 @@ class DashboardChildrenSchoolingChartTests(TestCase):
         producteur.agr1 = 'Pisciculture'
         producteur.agr2 = 'Pisciculture'
         producteur.save(update_fields=['agr1', 'agr2'])
+        Producteur.objects.create(
+            code='P-ENF-2',
+            nom='Producteur aviculture',
+            commune='Commune Enfants',
+            village='Village Enfants',
+            sexe='F',
+            actif=True,
+            cooperative=producteur.cooperative,
+            agr1='Aviculture',
+        )
 
         response = self.client.get('/api/dashboard/')
 
@@ -358,10 +368,19 @@ class DashboardChildrenSchoolingChartTests(TestCase):
             {'type': 'Pisciculture', 'count': 1},
             response.data['activites']['programme_types'],
         )
+        self.assertEqual(response.data['activites']['pisciculture'], 1)
+        self.assertEqual(response.data['activites']['pisciculture_pct'], 50.0)
+        self.assertEqual(response.data['activites']['aviculture'], 1)
+        self.assertEqual(response.data['activites']['aviculture_pct'], 50.0)
         self.assertNotIn('AGR1', [item['type'] for item in response.data['activites']['programme_types']])
 
         producers_response = self.client.get(
             '/api/producteurs/', {'programme': 'Pisciculture'}
+        )
+        self.assertEqual(producers_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(producers_response.data['count'], 1)
+        producers_response = self.client.get(
+            '/api/producteurs/', {'programme': 'Aviculture'}
         )
         self.assertEqual(producers_response.status_code, status.HTTP_200_OK)
         self.assertEqual(producers_response.data['count'], 1)

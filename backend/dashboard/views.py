@@ -589,6 +589,12 @@ def dashboard_global(request):
             reverse=True,
         )
     ]
+    programme_type_counts = {
+        type_name: len(item['producteurs'])
+        for type_name, item in programme_producteurs.items()
+    }
+    pisciculture = programme_type_counts.get('pisciculture', 0)
+    aviculture = programme_type_counts.get('aviculture', 0)
     
     # Compter les producteurs avec dotations (nouveau modèle Dotation)
     producteurs_avec_dotations = base_queryset.filter(dotations__isnull=False).distinct().count()
@@ -620,11 +626,15 @@ def dashboard_global(request):
         'dotation': producteurs_avec_dotations,
         'agr1': agr1_producteurs.count(),
         'agr2': agr2_producteurs.count(),
+        'pisciculture': pisciculture,
+        'aviculture': aviculture,
         'mahavelona': base_queryset.filter(mahavelona=True).count(),
         # Pourcentages
         'dotation_pct': round((producteurs_avec_dotations / actifs * 100) if actifs > 0 else 0, 2),
         'agr1_pct': round((agr1_producteurs.count() / actifs * 100) if actifs > 0 else 0, 2),
         'agr2_pct': round((agr2_producteurs.count() / actifs * 100) if actifs > 0 else 0, 2),
+        'pisciculture_pct': round((pisciculture / actifs * 100) if actifs > 0 else 0, 2),
+        'aviculture_pct': round((aviculture / actifs * 100) if actifs > 0 else 0, 2),
         'mahavelona_pct': round((base_queryset.filter(mahavelona=True).count() / actifs * 100) if actifs > 0 else 0, 2),
         # Détails par type d'AGR
         'agr1_types': [{'type': k, 'count': v} for k, v in sorted(agr1_types.items(), key=lambda x: x[1], reverse=True)],

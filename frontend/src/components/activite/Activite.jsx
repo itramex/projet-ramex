@@ -68,6 +68,8 @@ function Activite() {
         params.agr1 = filterValue;
       } else if (filterType === 'agr2') {
         params.agr2 = filterValue;
+      } else if (filterType === 'programme') {
+        params.programme = filterValue;
       } else if (filterType === 'elevage') {
         params.pratique_elevage = true;
       } else if (filterType === 'peche') {
@@ -217,46 +219,34 @@ function Activite() {
 
               <Card padding="md" className="hover:shadow-lg transition-shadow">
                 <div className="inline-block p-3 rounded-lg bg-green-50 mb-3">
-                  <Icon name="BriefcaseIcon" size="md" className="text-green-600" />
+                  <Icon name="MapIcon" size="md" className="text-green-600" />
                 </div>
-                <p className="text-gray-600 text-sm mb-1">AGR 1</p>
-                <p className="text-3xl font-bold text-green-600">{data.activites.agr1 || 0}</p>
-                <p className="text-xs text-gray-500 mt-1">{data.activites.agr1_pct || 0}% des producteurs</p>
-                {data.activites.agr1_types && data.activites.agr1_types.length > 0 && (
-                  <div className="mt-3 space-y-1">
-                    {data.activites.agr1_types.slice(0, 3).map((agr, idx) => (
-                      <button
-                        key={idx}
-                        onClick={() => loadProducersByFilter('agr1', agr.type)}
-                        className="block w-full text-left text-xs px-2 py-1 bg-green-100 hover:bg-green-200 rounded transition-colors"
-                      >
-                        {agr.type}: {agr.count}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                <p className="text-gray-600 text-sm mb-1">Pisciculture</p>
+                <p className="text-3xl font-bold text-green-600">{data.activites.pisciculture || 0}</p>
+                <p className="text-xs text-gray-500 mt-1">{data.activites.pisciculture_pct || 0}% des producteurs</p>
+                <button
+                  onClick={() => loadProducersByFilter('programme', 'Pisciculture')}
+                  aria-label="Voir les producteurs Pisciculture"
+                  className="mt-3 block w-full rounded bg-green-100 px-2 py-1 text-left text-xs transition-colors hover:bg-green-200"
+                >
+                  Voir les producteurs
+                </button>
               </Card>
 
               <Card padding="md" className="hover:shadow-lg transition-shadow">
                 <div className="inline-block p-3 rounded-lg bg-blue-50 mb-3">
                   <Icon name="BuildingOfficeIcon" size="md" className="text-blue-600" />
                 </div>
-                <p className="text-gray-600 text-sm mb-1">AGR 2</p>
-                <p className="text-3xl font-bold text-blue-600">{data.activites.agr2 || 0}</p>
-                <p className="text-xs text-gray-500 mt-1">{data.activites.agr2_pct || 0}% des producteurs</p>
-                {data.activites.agr2_types && data.activites.agr2_types.length > 0 && (
-                  <div className="mt-3 space-y-1">
-                    {data.activites.agr2_types.slice(0, 3).map((agr, idx) => (
-                      <button
-                        key={idx}
-                        onClick={() => loadProducersByFilter('agr2', agr.type)}
-                        className="block w-full text-left text-xs px-2 py-1 bg-blue-100 hover:bg-blue-200 rounded transition-colors"
-                      >
-                        {agr.type}: {agr.count}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                <p className="text-gray-600 text-sm mb-1">Aviculture</p>
+                <p className="text-3xl font-bold text-blue-600">{data.activites.aviculture || 0}</p>
+                <p className="text-xs text-gray-500 mt-1">{data.activites.aviculture_pct || 0}% des producteurs</p>
+                <button
+                  onClick={() => loadProducersByFilter('programme', 'Aviculture')}
+                  aria-label="Voir les producteurs Aviculture"
+                  className="mt-3 block w-full rounded bg-blue-100 px-2 py-1 text-left text-xs transition-colors hover:bg-blue-200"
+                >
+                  Voir les producteurs
+                </button>
               </Card>
 
               <ClickableInfoCard
@@ -488,6 +478,7 @@ function Activite() {
               <h2 className="text-2xl font-bold text-dark mb-4">
                 {viewingProducers.type === 'femme_leader' && 'Femmes Leaders'}
                 {viewingProducers.type === 'paysan_relais' && 'Paysans Relais'}
+                {viewingProducers.type === 'programme' && viewingProducers.value}
                 {/* ... (other titles) ... */}
                 <span className="ml-2 text-primary-yellow">({viewingProducers.count})</span>
               </h2>
