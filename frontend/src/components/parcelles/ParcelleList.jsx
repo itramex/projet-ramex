@@ -19,6 +19,25 @@ import { sortRows } from '../../utils/sortRows';
 
 const ITEMS_PER_PAGE = 100;
 
+const CULTURE_LABELS = {
+  vanille: 'Vanille',
+  cafe: 'Café',
+  girofle: 'Girofle',
+  autre: 'Autre',
+};
+
+const getParcelleCultures = parcelle => {
+  const cultures = new Set([
+    ...(Array.isArray(parcelle.cultures_pratiquees) ? parcelle.cultures_pratiquees : []),
+    ...Object.keys(parcelle.productions_par_culture || {}),
+    parcelle.culture_principale,
+  ].filter(Boolean));
+
+  return [...cultures]
+    .map(culture => CULTURE_LABELS[culture] || culture)
+    .join(' && ');
+};
+
 const getParcelleSurface = parcelle =>
   parcelle.culture_principale === 'vanille'
     ? parcelle.dimension_ha
@@ -618,7 +637,7 @@ function ParcelleList() {
                       )}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="text-sm text-gray-900 capitalize">{parcelle.culture_principale}</div>
+                      <div className="text-sm text-gray-900">{getParcelleCultures(parcelle)}</div>
                       {parcelle.culture_principale === 'vanille' && parcelle.type_vanille && (
                         <div className="text-xs text-gray-500 capitalize">{parcelle.type_vanille}</div>
                       )}

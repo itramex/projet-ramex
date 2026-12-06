@@ -105,11 +105,13 @@ class ParcelleViewSet(viewsets.ModelViewSet):
             cultures = [c.strip().lower() for c in str(cultures_pratiquees).split(',') if c.strip()]
             if cultures:
                 from django.db.models import Q as _Q
-                q_cultures = _Q(culture_principale__in=cultures)
                 for culture in cultures:
-                    # JSONField (PostgreSQL) : lignes dont la liste contient la culture
-                    q_cultures |= _Q(cultures_pratiquees__contains=[culture])
-                queryset = queryset.filter(q_cultures)
+                    # Chaque sélection doit être présente, dans le champ principal
+                    # ou dans la liste des cultures pratiquées.
+                    queryset = queryset.filter(
+                        _Q(culture_principale=culture)
+                        | _Q(cultures_pratiquees__contains=[culture])
+                    )
 
         # Filtre qualité GPS (coordonnées absentes)
         gps_missing = self.request.query_params.get('gps_missing', None)

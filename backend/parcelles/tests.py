@@ -63,8 +63,18 @@ class ParcelleFilterTests(TestCase):
             code_parcelle='PB01-P1',
             dimension_ha=0.8,
             type_vanille='tahitensis',
+            culture_principale='girofle',
             certifiee=False,
             cultures_pratiquees=['girofle']
+        )
+        Parcelle.objects.create(
+            producteur=prod_b,
+            numero_parcelle=2,
+            code_parcelle='PB01-P2',
+            dimension_ha=0.6,
+            culture_principale='cafe',
+            certifiee=False,
+            cultures_pratiquees=['cafe']
         )
 
     def test_filter_by_village_and_multi_cultures(self):
@@ -75,6 +85,17 @@ class ParcelleFilterTests(TestCase):
         self.assertEqual(data[0]['code_parcelle'], 'PA01-P1')
         self.assertEqual(data[0]['village'], 'Village A')
         self.assertEqual(data[0]['localisation'], 'Fokontany A')
+        self.assertEqual(set(data[0]['cultures_pratiquees']), {'vanille', 'cafe'})
+
+    def test_multi_culture_filter_requires_every_selected_culture(self):
+        response = self.client.get(
+            '/api/parcelles/',
+            {'cultures_pratiquees': 'vanille,girofle'},
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        data = response.data.get('results', response.data)
+        self.assertEqual(data, [])
 
 
 def _make_parcelle_payload(producteur_id, **overrides):
