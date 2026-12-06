@@ -14,6 +14,8 @@ import Card from '../common/Card';
 import { iconMap } from '../../styles/icons';
 import { Pagination } from '../../components/common/Pagination';
 import { usePagination } from '../../hooks/usePagination';
+import SortableTableHeader from '../common/SortableTableHeader';
+import { sortRows } from '../../utils/sortRows';
 
 const ITEMS_PER_PAGE = 100;
 
@@ -40,6 +42,7 @@ function ParcelleList() {
   const [searchTerm, setSearchTerm] = useState('');
   const [showInactives, setShowInactives] = useState(false);
   const [viewMode, setViewMode] = useState('list');
+  const [sortConfig, setSortConfig] = useState({ key: null, direction: 'asc' });
   const [filters, setFilters] = useState({
     producteur: [],
     type_vanille: [],
@@ -219,6 +222,18 @@ function ParcelleList() {
     parcelle.producteur_nom?.toLowerCase().includes(searchTerm.toLowerCase()) ||
     parcelle.localisation?.toLowerCase().includes(searchTerm.toLowerCase())
   );
+  const sortedParcelles = sortRows(filteredParcelles, sortConfig, (parcelle, key) => {
+    const values = {
+      code: parcelle.code_parcelle,
+      producteur: parcelle.producteur_nom,
+      culture: `${parcelle.culture_principale || ''} ${parcelle.type_vanille || ''}`,
+      surface: getParcelleSurface(parcelle),
+      pieds: getParcellePieds(parcelle),
+      production: parcelle.estimation_production_kg,
+      certifiee: parcelle.certifiee,
+    };
+    return Object.prototype.hasOwnProperty.call(values, key) ? values[key] : parcelle[key];
+  });
 
   const {
     currentPage,
@@ -227,11 +242,18 @@ function ParcelleList() {
     lastItemIndex,
     goToPage,
   } = usePagination({
-    totalItems: filteredParcelles.length,
+    totalItems: sortedParcelles.length,
     itemsPerPage,
   });
 
-  const paginatedParcelles = filteredParcelles.slice(firstItemIndex, lastItemIndex);
+  const paginatedParcelles = sortedParcelles.slice(firstItemIndex, lastItemIndex);
+
+  const handleSort = (key) => {
+    setSortConfig(current => ({
+      key,
+      direction: current.key === key && current.direction === 'asc' ? 'desc' : 'asc',
+    }));
+  };
 
   const parcellesAvecGPS = parcelles.filter(p => p.latitude && p.longitude);
 
@@ -556,30 +578,14 @@ function ParcelleList() {
             <table ref={tableRef} className="min-w-full divide-y divide-gray-200">
               <thead className="bg-gray-100">
                 <tr>
-                  <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                    Code
-                  </th>
-                  <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                    Producteur
-                  </th>
-                  <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                    Localisation
-                  </th>
-                  <th scope="col" className="px-6 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                    Culture / Type
-                  </th>
-                  <th scope="col" className="px-6 py-3 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                    Surface (Ha)
-                  </th>
-                  <th scope="col" className="px-6 py-3 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                    Nb Pieds
-                  </th>
-                  <th scope="col" className="px-6 py-3 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                    Est. (Kg)
-                  </th>
-                  <th scope="col" className="px-6 py-3 text-center text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                    Certifiée
-                  </th>
+                  <SortableTableHeader label="Code" sortKey="code" sortConfig={sortConfig} onSort={handleSort} className="px-6 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider" />
+                  <SortableTableHeader label="Producteur" sortKey="producteur" sortConfig={sortConfig} onSort={handleSort} className="px-6 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider" />
+                  <SortableTableHeader label="Localisation" sortKey="localisation" sortConfig={sortConfig} onSort={handleSort} className="px-6 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider" />
+                  <SortableTableHeader label="Culture / Type" sortKey="culture" sortConfig={sortConfig} onSort={handleSort} className="px-6 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider" />
+                  <SortableTableHeader label="Surface (Ha)" sortKey="surface" sortConfig={sortConfig} onSort={handleSort} className="px-6 py-3 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider" />
+                  <SortableTableHeader label="Nb Pieds" sortKey="pieds" sortConfig={sortConfig} onSort={handleSort} className="px-6 py-3 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider" />
+                  <SortableTableHeader label="Est. (Kg)" sortKey="production" sortConfig={sortConfig} onSort={handleSort} className="px-6 py-3 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider" />
+                  <SortableTableHeader label="Certifiée" sortKey="certifiee" sortConfig={sortConfig} onSort={handleSort} className="px-6 py-3 text-center text-xs font-semibold text-gray-700 uppercase tracking-wider" />
                   <th scope="col" className="sticky right-0 bg-gray-100 px-6 py-3 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider shadow-[-2px_0_4px_rgba(0,0,0,0.05)]">
                     Actions
                   </th>

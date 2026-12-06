@@ -11,8 +11,42 @@ import { CanCreate, CanUpdate, CanDelete, CanImport } from '../common/Permission
 import Icon from '../common/Icon';
 import Button from '../common/Button';
 import Badge from '../common/Badge';
+import SortableTableHeader from '../common/SortableTableHeader';
+import { sortRows } from '../../utils/sortRows';
 
 const ITEMS_PER_PAGE = 100;
+
+const producteurServerOrdering = (key, direction) => {
+  const fieldsByColumn = {
+    nom_complet: ['nom', 'prenom'],
+    genre: ['sexe'],
+    age: ['date_naissance'],
+    cooperative: ['cooperative__nom'],
+    agence: ['cooperative__agence__nom'],
+    region: ['region__nom'],
+    district: ['district__nom'],
+    commune_ref: ['commune_ref__nom'],
+    fokontany_ref: ['fokontany_ref__nom'],
+    village_ref: ['village_ref__nom'],
+    structure_intermediaire: ['structure_intermediaire__nom'],
+  };
+  const fields = fieldsByColumn[key] || [key];
+  const descending = key === 'age' ? direction === 'asc' : direction === 'desc';
+  return fields.map(field => `${descending ? '-' : ''}${field}`).join(',');
+};
+
+const getProducteurSortValue = (producteur, key) => {
+  const displayFields = {
+    nom_complet: ['nom', 'prenom'],
+    genre: ['sexe'],
+    cooperative: ['cooperative_nom', 'cooperative'],
+    agence: ['agence_nom', 'agence'],
+    photo: ['photo_url', 'photo'],
+  };
+  const fields = displayFields[key] || [key];
+  const value = fields.map(field => producteur[field]).find(fieldValue => fieldValue != null && fieldValue !== '');
+  return key === 'nom_complet' ? fields.map(field => producteur[field] || '').join(' ') : value;
+};
 
 function ProducteurList() {
   const [producteurs, setProducteurs] = useState([]);
@@ -37,6 +71,7 @@ function ProducteurList() {
   const [showColumnSelector, setShowColumnSelector] = useState(false);
   const [selectedProducteur, setSelectedProducteur] = useState(null);
   const [viewMode, setViewMode] = useState('grid');
+  const [sortConfig, setSortConfig] = useState({ key: null, direction: 'asc' });
 
   // Options pour les dropdowns de filtre (chargées depuis le dashboard)
   const [villageOptions, setVillageOptions] = useState([]);
@@ -101,7 +136,11 @@ function ProducteurList() {
     setLoading(true);
     setShowHistorique(false);
     try {
-      const params = { page, page_size: ITEMS_PER_PAGE };
+      const params = {
+        page,
+        page_size: ITEMS_PER_PAGE,
+        ordering: sortConfig.key ? producteurServerOrdering(sortConfig.key, sortConfig.direction) : undefined,
+      };
       if (!showInactifs) params.actif = 'true';
       if (deferredSearchTerm) params.search = deferredSearchTerm;
       if (filters.sexe && filters.sexe.length > 0) params.sexe = filters.sexe.join(',');
@@ -119,7 +158,7 @@ function ProducteurList() {
       console.error('Erreur chargement producteurs:', error);
     }
     setLoading(false);
-  }, [deferredSearchTerm, filters, showInactifs]);
+  }, [deferredSearchTerm, filters, showInactifs, sortConfig]);
 
   // Charger au montage et quand les filtres changent (reset page 1)
   useEffect(() => {
@@ -131,6 +170,16 @@ function ProducteurList() {
     setCurrentPage(page);
     loadProducteurs(page);
   };
+
+  const handleSort = (key) => {
+    setSortConfig(current => ({
+      key,
+      direction: current.key === key && current.direction === 'asc' ? 'desc' : 'asc',
+    }));
+    setCurrentPage(1);
+  };
+
+  const sortedProducteurs = sortRows(producteurs, sortConfig, getProducteurSortValue);
 
   // Scroll synchronization
   const topScrollRef = useRef(null);
@@ -1248,13 +1297,14 @@ function ProducteurList() {
                     <thead className="bg-gray-100">
                       <tr>
                         {visibleColumns.filter(c => c.enabled).map((column) => (
-                          <th
+                          <SortableTableHeader
                             key={column.id}
-                            scope="col"
+                            label={column.label}
+                            sortKey={column.id}
+                            sortConfig={sortConfig}
+                            onSort={handleSort}
                             className="px-6 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider whitespace-nowrap"
-                          >
-                            {column.label}
-                          </th>
+                          />
                         ))}
                         <th scope="col" className="px-6 py-3 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider sticky right-0 bg-gray-100">
                           Actions
@@ -1262,7 +1312,7 @@ function ProducteurList() {
                       </tr>
                     </thead>
                     <tbody className="bg-white divide-y divide-gray-200">
-                      {producteurs.map((producteur, index) => (
+                      {sortedProducteurs.map((producteur, index) => (
                         <tr key={producteur.id} className={`${index % 2 === 0 ? 'bg-white' : 'bg-gray-50'} hover:bg-blue-50 transition-colors ${!producteur.actif ? 'opacity-60' : ''}`}>
                           {visibleColumns.filter(c => c.enabled).map((column) => (
                             <td key={`${producteur.id}-${column.id}`} className="px-6 py-4 whitespace-nowrap">

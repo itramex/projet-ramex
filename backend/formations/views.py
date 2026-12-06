@@ -73,7 +73,14 @@ class FormationViewSet(viewsets.ModelViewSet):
         'date_formation': ['exact', 'gte', 'lte']
     }
     search_fields = ['producteur__code', 'producteur__nom', 'producteur__prenom', 'lieu', 'organisme']
-    ordering_fields = ['date_formation', 'date_enregistrement']
+    ordering_fields = [
+        'date_formation',
+        'date_enregistrement',
+        'lieu',
+        'organisme',
+        'producteur__code',
+        'producteur__nom',
+    ]
     ordering = ['-date_formation']
     
     def get_serializer_class(self):

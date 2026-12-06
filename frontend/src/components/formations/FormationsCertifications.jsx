@@ -5,6 +5,8 @@ import Icon from '../common/Icon';
 import Button from '../common/Button';
 import Badge from '../common/Badge';
 import Card from '../common/Card';
+import SortableTableHeader from '../common/SortableTableHeader';
+import { sortRows } from '../../utils/sortRows';
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -27,6 +29,7 @@ function FormationsCertifications() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [allProducteurs, setAllProducteurs] = useState([]);
+  const [formationOrdering, setFormationOrdering] = useState('');
 
   // Hoist filters state to preserve it during loading/remount
   const [filters, setFilters] = useState({
@@ -54,7 +57,7 @@ function FormationsCertifications() {
     }
   };
 
-  const loadData = async (filters = {}) => {
+  const loadData = async (filters = {}, ordering = formationOrdering) => {
     setLoading(true);
     setError(null);
 
@@ -84,6 +87,7 @@ function FormationsCertifications() {
     if (filters.village) {
       apiFilters.village = filters.village;
     }
+    const formationParams = ordering ? { ...apiFilters, ordering } : apiFilters;
 
     try {
       const [
@@ -92,7 +96,7 @@ function FormationsCertifications() {
         statsFormationsRes,
         statsCertificationsRes
       ] = await Promise.all([
-        formationService.getAllFormations(apiFilters),
+        formationService.getAllFormations(formationParams),
         formationService.getAllCertifications(apiFilters),
         formationService.getFormationsStats(apiFilters),
         formationService.getCertificationsStats(apiFilters),
@@ -212,7 +216,11 @@ function FormationsCertifications() {
         <FormationsTab
           formations={formations}
           stats={statsFormations}
-          onReload={() => loadData(filters)}
+          onReload={() => loadData(filters, formationOrdering)}
+          onSortChange={(ordering) => {
+            setFormationOrdering(ordering);
+            loadData(filters, ordering);
+          }}
           allProducteurs={allProducteurs}
           filters={filters}
           onFilterChange={handleFilterChange}
@@ -233,11 +241,12 @@ function FormationsCertifications() {
 }
 
 // ========== Onglet Formations ==========
-function FormationsTab({ formations, stats, onReload, allProducteurs, filters, onFilterChange, onResetFilters }) {
+function FormationsTab({ formations, stats, onReload, onSortChange, allProducteurs, filters, onFilterChange, onResetFilters }) {
   const [showFormModal, setShowFormModal] = useState(false);
   const [selectedFormation, setSelectedFormation] = useState(null);
   const [formMode, setFormMode] = useState('create'); // 'create' | 'edit' | 'view'
   const [selectedType, setSelectedType] = useState(null); // ID of selected type for drill-down
+  const [sortConfig, setSortConfig] = useState({ key: null, direction: 'asc' });
 
   const handleLocalFilterChange = (key, value) => {
     const newFilters = { ...filters, [key]: value };
@@ -302,9 +311,32 @@ function FormationsTab({ formations, stats, onReload, allProducteurs, filters, o
   // - Si filters actifs : formations contient déjÃ  le résultat.
   // - Si selectedType actif (sans filters globaux) : formations contient TOUT, on doit filtrer localement.
 
-  const visibleFormations = selectedType
+  const filteredFormations = selectedType
     ? formations.filter(f => f.type_formation === selectedType.id)
     : formations;
+  const visibleFormations = sortRows(filteredFormations, sortConfig, (formation, key) => {
+    if (key === 'producteur') return `${formation.producteur_code || ''} ${formation.producteur_nom || ''}`;
+    return formation[key];
+  });
+
+  const handleSort = (key) => {
+    const nextSort = {
+      key,
+      direction: sortConfig.key === key && sortConfig.direction === 'asc' ? 'desc' : 'asc',
+    };
+    const fieldsByColumn = {
+      producteur: ['producteur__code', 'producteur__nom'],
+      date_formation: ['date_formation'],
+      lieu: ['lieu'],
+      organisme: ['organisme'],
+    };
+    const descending = nextSort.direction === 'desc';
+    const ordering = fieldsByColumn[key]
+      .map(field => `${descending ? '-' : ''}${field}`)
+      .join(',');
+    setSortConfig(nextSort);
+    onSortChange(ordering);
+  };
 
   // Types options for filter
   const typeOptions = stats?.par_type?.map(t => ({
@@ -523,18 +555,10 @@ function FormationsTab({ formations, stats, onReload, allProducteurs, filters, o
               <table className="min-w-full divide-y divide-gray-200">
                 <thead className="bg-gray-50">
                   <tr>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Producteur
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Date
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Lieu
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Formateur
-                    </th>
+                    <SortableTableHeader label="Producteur" sortKey="producteur" sortConfig={sortConfig} onSort={handleSort} className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider" />
+                    <SortableTableHeader label="Date" sortKey="date_formation" sortConfig={sortConfig} onSort={handleSort} className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider" />
+                    <SortableTableHeader label="Lieu" sortKey="lieu" sortConfig={sortConfig} onSort={handleSort} className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider" />
+                    <SortableTableHeader label="Formateur" sortKey="organisme" sortConfig={sortConfig} onSort={handleSort} className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider" />
                     <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                       Actions
                     </th>

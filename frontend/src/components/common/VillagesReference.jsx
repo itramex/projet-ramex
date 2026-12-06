@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { dashboardService } from '../../services/api';
 import Icon from '../common/Icon';
+import SortableTableHeader from './SortableTableHeader';
+import { sortRows } from '../../utils/sortRows';
 
 /**
  * Référentiel des villages de référence (utilisés par les formulaires
@@ -12,6 +14,7 @@ function VillagesReference() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
+  const [sortConfig, setSortConfig] = useState({ key: null, direction: 'asc' });
 
   // Ajout manuel
   const [nouveau, setNouveau] = useState({ name: '', commune: '', fokontany: '' });
@@ -48,6 +51,18 @@ function VillagesReference() {
       `${v.name || ''} ${v.commune || ''} ${v.fokontany || ''}`.toLowerCase().includes(term)
     );
   }, [villages, search]);
+
+  const sortedVillages = useMemo(
+    () => sortRows(filtered, sortConfig),
+    [filtered, sortConfig]
+  );
+
+  const handleSort = (key) => {
+    setSortConfig(current => ({
+      key,
+      direction: current.key === key && current.direction === 'asc' ? 'desc' : 'asc',
+    }));
+  };
 
   const stats = useMemo(() => ({
     total: villages.length,
@@ -227,9 +242,9 @@ return (
         <table className="min-w-full divide-y divide-gray-200">
           <thead className="bg-gray-50">
             <tr>
-              <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Village</th>
-              <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Commune</th>
-              <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Fokontany</th>
+              <SortableTableHeader label="Village" sortKey="name" sortConfig={sortConfig} onSort={handleSort} className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase" />
+              <SortableTableHeader label="Commune" sortKey="commune" sortConfig={sortConfig} onSort={handleSort} className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase" />
+              <SortableTableHeader label="Fokontany" sortKey="fokontany" sortConfig={sortConfig} onSort={handleSort} className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase" />
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
@@ -248,7 +263,7 @@ return (
                 </td>
               </tr>
             ) : (
-              filtered.slice(0, 200).map((v, idx) => (
+              sortedVillages.slice(0, 200).map((v, idx) => (
                 <tr key={v.id ?? idx} className="hover:bg-amber-50 transition-colors">
                   <td className="px-4 py-2.5 text-sm font-medium text-dark">{v.name}</td>
                   <td className="px-4 py-2.5 text-sm text-gray-600">{v.commune || '—'}</td>

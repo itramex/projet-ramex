@@ -106,6 +106,40 @@ class FormationApiTests(FormationsBaseTestCase):
         self.assertEqual(len(data), 1)
         self.assertEqual(data[0]['date_formation'], '2026-05-20')
 
+    def test_list_can_order_by_location(self):
+        from geographie.models import Agence, District, Region
+
+        region = Region.objects.create(nom='SAVA', code='SAV')
+        district = District.objects.create(region=region, nom='Andapa', code='AND')
+        agence = Agence.objects.create(nom='Agence Nord', district=district, code='AN')
+        self.user.profile.agence = agence
+        self.user.profile.save()
+        self.coop.agence = agence
+        self.coop.save()
+        self.producteur.cooperative = self.coop
+        self.producteur.save()
+
+        Formation.objects.create(
+            producteur=self.producteur,
+            type_formation=self.type_formation,
+            date_formation=date(2026, 5, 10),
+            lieu='Zanatsara',
+            organisme='RAMEX',
+        )
+        Formation.objects.create(
+            producteur=self.producteur,
+            type_formation=self.type_formation,
+            date_formation=date(2026, 5, 10),
+            lieu='Andapa',
+            organisme='RAMEX',
+        )
+
+        response = self.client.get('/api/formations/formations/', {'ordering': 'lieu'})
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        data = response.data.get('results', response.data)
+        self.assertEqual([row['lieu'] for row in data], ['Andapa', 'Zanatsara'])
+
     def test_statistiques(self):
         self.client.post('/api/formations/formations/', self._payload())
         response = self.client.get('/api/formations/formations/statistiques/')

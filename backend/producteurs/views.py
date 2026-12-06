@@ -720,7 +720,19 @@ class ProducteurViewSet(ProducteurHistoriqueMixin, ProducteurCumulsMixin, viewse
     pagination_class = ProducteurPagination
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ['code', 'nom', 'prenom', 'telephone', 'email', 'village', 'commune']
-    ordering_fields = ['code', 'nom', 'date_adhesion_cooperative', 'village', 'commune']
+    ordering_fields = [
+        field.name for field in Producteur._meta.fields
+        if field.name in ProducteurListSerializer.Meta.fields
+    ] + [
+        'cooperative__nom',
+        'cooperative__agence__nom',
+        'region__nom',
+        'district__nom',
+        'commune_ref__nom',
+        'fokontany_ref__nom',
+        'village_ref__nom',
+        'structure_intermediaire__nom',
+    ]
     ordering = ['-date_adhesion_cooperative']
 
     def get_queryset(self):

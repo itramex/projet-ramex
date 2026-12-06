@@ -839,6 +839,13 @@ class ProducteurAgenceFilterApiTests(TestCase):
         self.assertNotIn('AG04', by_code)  # coop sans agence
         self.assertNotIn('AG05', by_code)  # sans coop
 
+    def test_list_can_order_producteurs_by_name(self):
+        response = self.client.get('/api/producteurs/', {'ordering': 'nom'})
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        rows = response.data['results'] if isinstance(response.data, dict) else response.data
+        self.assertEqual([row['code'] for row in rows], ['AG02', 'AG01'])
+
     def test_invalid_agence_value_returns_no_rows(self):
         response = self.client.get('/api/producteurs/', {'agence': 'abc'})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
