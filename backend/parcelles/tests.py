@@ -1,9 +1,12 @@
+from datetime import date
+
 from django.contrib.auth.models import User
 from django.test import TestCase
 from rest_framework import status
 from rest_framework.test import APIClient
 
 from cooperatives.models import Cooperative
+from formations.models import Certification, TypeCertification
 from geographie.models import Agence, District, Region
 from producteurs.models import Producteur
 from parcelles.models import Parcelle
@@ -96,6 +99,38 @@ class ParcelleFilterTests(TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         data = response.data.get('results', response.data)
         self.assertEqual(data, [])
+
+    def test_filter_by_producer_certification(self):
+        certification_type = TypeCertification.objects.create(
+            nom='Certification test',
+            code='CERT-T',
+        )
+        Certification.objects.create(
+            producteur=Producteur.objects.get(code='PB01'),
+            type_certification=certification_type,
+            date_obtention=date(2025, 1, 1),
+            date_expiration=date(2027, 1, 1),
+        )
+
+        certified_response = self.client.get(
+            '/api/parcelles/',
+            {'producteur_certifie': 'true'},
+        )
+        uncertified_response = self.client.get(
+            '/api/parcelles/',
+            {'producteur_certifie': 'false'},
+        )
+
+        self.assertEqual(certified_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(uncertified_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            sorted(item['code_parcelle'] for item in certified_response.data['results']),
+            ['PB01-P1', 'PB01-P2'],
+        )
+        self.assertEqual(
+            sorted(item['code_parcelle'] for item in uncertified_response.data['results']),
+            ['PA01-P1'],
+        )
 
 
 def _make_parcelle_payload(producteur_id, **overrides):

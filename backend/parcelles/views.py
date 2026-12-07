@@ -15,6 +15,7 @@ import csv
 import logging
 
 from .models import Parcelle
+from formations.models import Certification
 from .serializers import (
     ParcelleListSerializer,
     ParcelleDetailSerializer,
@@ -79,6 +80,27 @@ class ParcelleViewSet(viewsets.ModelViewSet):
                         bool_values.append(False)
                 if bool_values:
                     queryset = queryset.filter(certifiee__in=bool_values)
+
+        # Le filtre de la liste des parcelles utilise la certification du producteur,
+        # gérée dans l'onglet Certifications, indépendamment du champ local Parcelle.certifiee.
+        producteur_certifie = self.request.query_params.get('producteur_certifie')
+        if producteur_certifie is not None:
+            values = [value.strip().lower() for value in producteur_certifie.split(',') if value.strip()]
+            bool_values = {
+                value in ('true', '1', 'yes')
+                for value in values
+                if value in ('true', '1', 'yes', 'false', '0', 'no')
+            }
+            if bool_values == {True}:
+                certified_producers = Certification.objects.filter(
+                    producteur__isnull=False
+                ).values('producteur_id')
+                queryset = queryset.filter(producteur_id__in=certified_producers)
+            elif bool_values == {False}:
+                certified_producers = Certification.objects.filter(
+                    producteur__isnull=False
+                ).values('producteur_id')
+                queryset = queryset.exclude(producteur_id__in=certified_producers)
         
         # Filtre par type de vanille
         type_vanille = self.request.query_params.get('type_vanille', None)

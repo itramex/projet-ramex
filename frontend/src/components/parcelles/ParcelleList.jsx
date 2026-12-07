@@ -156,7 +156,7 @@ function ParcelleList() {
       const params = {};
       if (filters.producteur && filters.producteur.length > 0) params.producteur = filters.producteur.join(',');
       if (filters.type_vanille && filters.type_vanille.length > 0) params.type_vanille = filters.type_vanille.join(',');
-      if (filters.certifiee && filters.certifiee.length > 0) params.certifiee = filters.certifiee.join(',');
+      if (filters.certifiee && filters.certifiee.length > 0) params.producteur_certifie = filters.certifiee.join(',');
       if (filters.village && filters.village.length > 0) params.village = filters.village.join(',');
       if (filters.cultures_pratiquees && filters.cultures_pratiquees.length > 0) params.cultures_pratiquees = filters.cultures_pratiquees.join(',');
       if (filters.gps_missing) params.gps_missing = 'true';
@@ -426,7 +426,7 @@ function ParcelleList() {
             ]}
             value={filters.certifiee}
             onChange={(value) => setFilters(prev => ({ ...prev, certifiee: value }))}
-            placeholder="Toutes"
+            placeholder="Certification"
             displayKey="label"
             valueKey="value"
             multiple={true}
