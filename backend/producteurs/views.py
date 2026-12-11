@@ -2102,22 +2102,24 @@ class AGRViewSet(viewsets.ModelViewSet):
             by_type[item['type_agr']] = item['count']
 
         # ---- Total revenue (global) + par type ----
+        revenu_agr = F('quantite_vendue_annuelle') * F('prix_vente_unitaire')
         total_revenue = qs.aggregate(
-            total=Sum('revenu_annuel_estime')
+            total=Sum(revenu_agr)
         )['total'] or 0
 
-        total_revenue_by_type = {}
+        total_revenue_by_type = {
+            type_agr: 0.0 for type_agr, _ in AGR.TYPE_AGR_CHOICES
+        }
         rev_by_type = qs.values('type_agr').annotate(
-            total_revenu=Sum('revenu_annuel_estime')
+            total_revenu=Sum(revenu_agr)
         )
         for item in rev_by_type:
-            if item['total_revenu']:
-                total_revenue_by_type[item['type_agr']] = float(item['total_revenu'])
+            total_revenue_by_type[item['type_agr']] = float(item['total_revenu'] or 0)
 
         # ---- Average revenue by type ----
         average_revenue_by_type = {}
         avg_by_type = qs.values('type_agr').annotate(
-            avg_revenue=Avg('revenu_annuel_estime')
+            avg_revenue=Avg(revenu_agr)
         )
 
         for item in avg_by_type:
@@ -2135,7 +2137,11 @@ class AGRViewSet(viewsets.ModelViewSet):
         # Top 10 producteurs by AGR revenue
         top_producteurs = []
         top_prods = Producteur.objects.annotate(
-            total_agr_revenue=Sum('agr_activities__revenu_annuel_estime', filter=Q(agr_activities__active=True)),
+            total_agr_revenue=Sum(
+                F('agr_activities__quantite_vendue_annuelle')
+                * F('agr_activities__prix_vente_unitaire'),
+                filter=Q(agr_activities__active=True),
+            ),
             agr_count=Count('agr_activities', filter=Q(agr_activities__active=True))
         ).filter(
             total_agr_revenue__isnull=False

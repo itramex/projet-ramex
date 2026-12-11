@@ -199,6 +199,7 @@ function AGRStats({ filters }) {
                   data: Object.values(data.total_revenue_by_type),
                   backgroundColor: '#34D399',
                   borderRadius: 8,
+                  minBarLength: 4,
                 }]
               }}
               options={{

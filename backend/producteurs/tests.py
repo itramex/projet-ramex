@@ -886,6 +886,53 @@ class AGRListFilterApiTests(TestCase):
         self.assertNotIn(self.a1.id, ids)
 
 
+class AGRStatsApiTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.user = User.objects.create_user(username='agrstats', password='pass')
+        region = Region.objects.create(nom='Région AGR stats', code='REG-AGR-STATS')
+        district = District.objects.create(
+            region=region, nom='District AGR stats', code='DIS-AGR-STATS'
+        )
+        agence = Agence.objects.create(
+            nom='Agence AGR stats', code='AG-AGR-STATS', district=district
+        )
+        self.user.profile.agence = agence
+        self.user.profile.save()
+        cooperative = Cooperative.objects.create(
+            code='COOP-AGR-STATS',
+            nom='Coopérative AGR stats',
+            commune='Commune AGR stats',
+            agence=agence,
+        )
+        self.producteur = Producteur.objects.create(
+            code='P-AGR-STATS',
+            nom='Producteur AGR stats',
+            commune='Commune AGR stats',
+            sexe='M',
+            cooperative=cooperative,
+        )
+        self.client.force_authenticate(user=self.user)
+
+    def test_stats_calculates_revenue_from_quantity_and_price_and_keeps_empty_types(self):
+        agr = AGR.objects.create(
+            producteur=self.producteur,
+            type_agr='aviculture',
+            ordre=1,
+            quantite_vendue_annuelle=4,
+            prix_vente_unitaire=25,
+        )
+        AGR.objects.filter(pk=agr.pk).update(revenu_annuel_estime=50)
+
+        response = self.client.get('/api/agr/stats/')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['total_revenue_by_type']['aviculture'], 100.0)
+        self.assertEqual(response.data['total_revenue_by_type']['pisciculture'], 0.0)
+        self.assertEqual(response.data['total_revenue'], 100.0)
+        self.assertEqual(response.data['top_producteurs'][0]['total_revenue'], 100.0)
+
+
 class ProducteurAgenceFilterApiTests(TestCase):
     """?agence=<id | id,id | none> — filtre d'agence héritée (Option A, P1).
 
