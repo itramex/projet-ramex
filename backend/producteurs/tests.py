@@ -156,6 +156,12 @@ class TypeDotationApiTests(TestCase):
         )
         self.client.force_authenticate(user=self.admin)
 
+    def test_list_types(self):
+        response = self.client.get('/api/types-dotations/')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn('results', response.data)
+
     def test_create_and_update_custom_type_and_use_it_for_dotation(self):
         response = self.client.post('/api/types-dotations/', {'nom': 'Matériel agricole'})
         self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
