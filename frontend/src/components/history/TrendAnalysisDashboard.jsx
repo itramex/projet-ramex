@@ -1,225 +1,172 @@
-import { useState, useEffect, memo } from 'react';
+import { useEffect, useState, memo } from 'react';
 import Card from '../common/Card';
 import Icon from '../common/Icon';
 import { iconMap } from '../../styles/icons';
-import ProductionHistoryChart from './ProductionHistoryChart';
 import AGRHistoryChart from './AGRHistoryChart';
 import SocialIndicatorChart from './SocialIndicatorChart';
-import { historyService, cooperativeService, producteurService, parcelleService } from '../../services/api';
+import { historyService, cooperativeService, producteurService } from '../../services/api';
 
-/**
- * TrendAnalysisDashboard - Tableau de bord d'analyse des tendances
- * 
- * Affiche les tendances pour:
- * - Productions agricoles
- * - Revenus AGR
- * - Indicateurs sociaux
- */
 function TrendAnalysisDashboard() {
-  const [filters, setFilters] = useState({
-    anneeDebut: new Date().getFullYear() - 5,
-    anneeFin: new Date().getFullYear(),
-    village: '',
-    cooperative: '',
-    parcelle: null,
-    producteur: null,
-  });
-
+  const [anneeDebut, setAnneeDebut] = useState(new Date().getFullYear() - 5);
+  const [anneeFin, setAnneeFin] = useState(new Date().getFullYear());
   const [cooperatives, setCooperatives] = useState([]);
-  const [villages, setVillages] = useState([]);
+  const [selectedCooperativeId, setSelectedCooperativeId] = useState(null);
+  const [selectedVillage, setSelectedVillage] = useState('');
   const [producteurs, setProducteurs] = useState([]);
-  const [parcelles, setParcelles] = useState([]);
-  
-  const [loading, setLoading] = useState(true);
+  const [selectedProducteur, setSelectedProducteur] = useState(null);
+  const [modalOpen, setModalOpen] = useState(false);
+
+  const [loadingCooperatives, setLoadingCooperatives] = useState(true);
+  const [loadingProducteurs, setLoadingProducteurs] = useState(false);
   const [error, setError] = useState(null);
-  
-  const [productionTrends, setProductionTrends] = useState(null);
+  const [producteursError, setProducteursError] = useState(null);
   const [agrTrends, setAgrTrends] = useState(null);
   const [socialTrends, setSocialTrends] = useState(null);
+  const [trendsLoading, setTrendsLoading] = useState(false);
+  const [trendsError, setTrendsError] = useState(null);
+
+  const selectedCooperative = cooperatives.find(
+    (cooperative) => cooperative.id === selectedCooperativeId
+  );
+  const villages = selectedCooperative?.villages || [];
 
   useEffect(() => {
-    loadInitialData();
+    let cancelled = false;
+    cooperativeService.getAll()
+      .then((response) => {
+        if (cancelled) return;
+        const data = response.data.results || response.data;
+        setCooperatives(Array.isArray(data) ? data : []);
+      })
+      .catch((loadError) => {
+        console.error('Erreur lors du chargement des coopératives:', loadError);
+        if (!cancelled) setError('Erreur lors du chargement des coopératives.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingCooperatives(false);
+      });
+    return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
-    if (filters.cooperative) {
-      loadVillages(filters.cooperative);
+    if (!selectedCooperativeId || !selectedVillage) {
+      setProducteurs([]);
+      setProducteursError(null);
+      setLoadingProducteurs(false);
+      return undefined;
     }
-  }, [filters.cooperative]);
+
+    let cancelled = false;
+    setLoadingProducteurs(true);
+    setProducteursError(null);
+    producteurService.getAllForDropdown({ village: selectedVillage })
+      .then((response) => {
+        if (cancelled) return;
+        const results = response.data.results || response.data;
+        setProducteurs(
+          (Array.isArray(results) ? results : []).filter((producteur) =>
+            producteur.cooperative === selectedCooperativeId &&
+            producteur.village === selectedVillage
+          )
+        );
+      })
+      .catch((loadError) => {
+        console.error('Erreur lors du chargement des producteurs:', loadError);
+        if (!cancelled) {
+          setProducteurs([]);
+          setProducteursError('Erreur lors du chargement des producteurs.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingProducteurs(false);
+      });
+    return () => { cancelled = true; };
+  }, [selectedCooperativeId, selectedVillage]);
 
   useEffect(() => {
-    if (filters.village) {
-      loadProducteurs(filters.village);
-    }
-  }, [filters.village]);
-
-  useEffect(() => {
-    if (filters.producteur) {
-      loadParcelles(filters.producteur);
-    }
-  }, [filters.producteur]);
-
-  useEffect(() => {
-    if (filters.parcelle || filters.producteur) {
-      loadTrends();
-    } else {
-      // Réinitialiser les tendances si aucun filtre n'est sélectionné
-      setProductionTrends(null);
+    if (!selectedProducteur) {
       setAgrTrends(null);
       setSocialTrends(null);
+      setTrendsError(null);
+      setTrendsLoading(false);
+      return undefined;
     }
-    // loadTrends capture `filters` à l'exécution ; on ne relance que sur
-    // changement des filtres déterminants.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filters.parcelle, filters.producteur, filters.anneeDebut, filters.anneeFin]);
 
-  const loadInitialData = async () => {
-    setLoading(true);
-    setError(null);
+    let cancelled = false;
+    setTrendsLoading(true);
+    setTrendsError(null);
+    const params = {
+      annee_debut: anneeDebut,
+      annee_fin: anneeFin,
+      producteur_id: selectedProducteur.id,
+    };
 
-    try {
-      // Charger les coopératives
-      const coopResponse = await cooperativeService.getAll();
-      setCooperatives(coopResponse.data.results || coopResponse.data);
-    } catch (error) {
-      console.error('Erreur lors du chargement des données initiales:', error);
-      setError('Erreur lors du chargement des données');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const loadVillages = async (cooperativeId) => {
-    try {
-      const response = await cooperativeService.getById(cooperativeId);
-      // Note: Assuming villages are in the cooperative data
-      // If there's a specific endpoint, adjust accordingly
-      setVillages(response.data.villages || []);
-    } catch (error) {
-      console.error('Erreur lors du chargement des villages:', error);
-    }
-  };
-
-  const loadProducteurs = async (village) => {
-    try {
-      const response = await producteurService.getAllForDropdown({ village: village });
-      setProducteurs(response.data.results || response.data);
-    } catch (error) {
-      console.error('Erreur lors du chargement des producteurs:', error);
-    }
-  };
-
-  const loadParcelles = async (producteurId) => {
-    try {
-      const response = await parcelleService.getAllForDropdown({ producteur: producteurId });
-      setParcelles(response.data.results || response.data);
-    } catch (error) {
-      console.error('Erreur lors du chargement des parcelles:', error);
-    }
-  };
-
-  const loadTrends = async () => {
-    try {
-      const params = {
-        annee_debut: filters.anneeDebut,
-        annee_fin: filters.anneeFin,
-      };
-
-      // Charger les tendances de production
-      if (filters.parcelle) {
-        const prodResponse = await historyService.getProductionTrendsAnalysis({
-          ...params,
-          parcelle_id: filters.parcelle
-        });
-        setProductionTrends(prodResponse.data);
-      } else {
-        setProductionTrends(null);
-      }
-
-      // Charger les tendances AGR
-      if (filters.producteur) {
-        const agrResponse = await historyService.getAGRTrendsAnalysis({
-          ...params,
-          producteur_id: filters.producteur
-        });
+    Promise.all([
+      historyService.getAGRTrendsAnalysis(params),
+      historyService.getSocialTrendsAnalysis(params),
+    ])
+      .then(([agrResponse, socialResponse]) => {
+        if (cancelled) return;
         setAgrTrends(agrResponse.data);
-      } else {
-        setAgrTrends(null);
-      }
-
-      // Charger les tendances sociales
-      if (filters.producteur) {
-        const socialResponse = await historyService.getSocialTrendsAnalysis({
-          ...params,
-          producteur_id: filters.producteur
-        });
         setSocialTrends(socialResponse.data);
-      } else {
-        setSocialTrends(null);
-      }
-    } catch (error) {
-      console.error('Erreur lors du chargement des tendances:', error);
-    }
+      })
+      .catch((loadError) => {
+        console.error('Erreur lors du chargement des tendances:', loadError);
+        if (!cancelled) {
+          setAgrTrends(null);
+          setSocialTrends(null);
+          setTrendsError('Erreur lors du chargement des tendances.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setTrendsLoading(false);
+      });
+
+    return () => { cancelled = true; };
+  }, [selectedProducteur, anneeDebut, anneeFin]);
+
+  const selectCooperative = (cooperativeId) => {
+    setSelectedCooperativeId((currentId) => (
+      currentId === cooperativeId ? null : cooperativeId
+    ));
+    setSelectedVillage('');
+    setProducteurs([]);
+    setSelectedProducteur(null);
+    setModalOpen(false);
   };
 
-  const handleFilterChange = (field, value) => {
-    setFilters(prev => {
-      const newFilters = { ...prev, [field]: value };
-      
-      // Réinitialiser les filtres dépendants
-      if (field === 'cooperative') {
-        newFilters.village = '';
-        newFilters.producteur = null;
-        newFilters.parcelle = null;
-      } else if (field === 'village') {
-        newFilters.producteur = null;
-        newFilters.parcelle = null;
-      } else if (field === 'producteur') {
-        newFilters.parcelle = null;
-      }
-      
-      return newFilters;
-    });
+  const selectVillage = (village) => {
+    setSelectedVillage(village);
+    setProducteurs([]);
+    setSelectedProducteur(null);
+    setModalOpen(false);
   };
 
   const exportToCSV = () => {
-    // Préparer les données pour l'export
-    const data = [];
-    
-    // En-têtes
-    data.push(['Type', 'Année', 'Valeur', 'Variation']);
-    
-    // Ajouter les données de production
-    if (productionTrends && productionTrends.data) {
-      productionTrends.data.forEach(item => {
-        data.push(['Production', item.annee, item.quantite_kg, item.variation || '']);
+    const rows = [['Type', 'Année', 'Valeur', 'Variation']];
+    if (agrTrends?.data) {
+      agrTrends.data.forEach((item) => {
+        rows.push(['AGR', item.annee, item.revenu_annuel, item.variation || '']);
       });
     }
-    
-    // Ajouter les données AGR
-    if (agrTrends && agrTrends.data) {
-      agrTrends.data.forEach(item => {
-        data.push(['AGR', item.annee, item.revenu_annuel, item.variation || '']);
-      });
-    }
-    
-    // Convertir en CSV
-    const csv = data.map(row => row.join(',')).join('\n');
-    
-    // Télécharger
+
+    const csv = rows.map((row) => row.join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
     link.download = `tendances_${new Date().toISOString().split('T')[0]}.csv`;
     link.click();
+    URL.revokeObjectURL(link.href);
   };
 
-  if (loading) {
+  const closeModal = () => setModalOpen(false);
+
+  if (loadingCooperatives) {
     return (
       <div className="flex items-center justify-center py-12">
         <div className="text-center">
           <div className="animate-spin rounded-full h-12 w-12 border-b-4 border-primary-yellow mx-auto"></div>
-          <p className="mt-4 text-gray-600">Chargement du tableau de bord...</p>
+          <p className="mt-4 text-gray-600">Chargement des coopératives...</p>
         </div>
       </div>
     );
@@ -230,13 +177,7 @@ function TrendAnalysisDashboard() {
       <Card padding="md">
         <div className="text-center py-12">
           <Icon name={iconMap.warning} size="xl" className="text-red-600 mx-auto mb-4" />
-          <p className="text-red-600 mb-4">{error}</p>
-          <button
-            onClick={loadInitialData}
-            className="bg-primary-yellow text-dark px-4 py-2 rounded-lg font-semibold hover:bg-yellow-500"
-          >
-            Réessayer
-          </button>
+          <p className="text-red-600">{error}</p>
         </div>
       </Card>
     );
@@ -244,20 +185,18 @@ function TrendAnalysisDashboard() {
 
   return (
     <div className="space-y-6">
-      {/* En-tête */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
           <h1 className="text-3xl font-bold text-dark">
             Analyse des <span className="text-primary-yellow">Tendances</span>
           </h1>
           <p className="text-gray-600 mt-1">
-            Visualisez l'évolution des productions, revenus AGR et indicateurs sociaux
+            Sélectionnez une coopérative, un village, puis un producteur.
           </p>
         </div>
-        
         <button
           onClick={exportToCSV}
-          disabled={!filters.producteur && !filters.parcelle}
+          disabled={!selectedProducteur}
           className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors disabled:bg-gray-300 disabled:cursor-not-allowed"
         >
           <Icon name={iconMap.export} size="sm" />
@@ -265,277 +204,231 @@ function TrendAnalysisDashboard() {
         </button>
       </div>
 
-      {/* Filtres */}
       <Card title="Filtres" padding="md">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {/* Période */}
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">
               Année de début
             </label>
             <input
               type="number"
-              value={filters.anneeDebut}
-              onChange={(e) => handleFilterChange('anneeDebut', parseInt(e.target.value))}
+              value={anneeDebut}
+              onChange={(event) => setAnneeDebut(parseInt(event.target.value))}
               min="2000"
               max={new Date().getFullYear()}
               className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-yellow focus:border-transparent"
             />
           </div>
-
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">
               Année de fin
             </label>
             <input
               type="number"
-              value={filters.anneeFin}
-              onChange={(e) => handleFilterChange('anneeFin', parseInt(e.target.value))}
+              value={anneeFin}
+              onChange={(event) => setAnneeFin(parseInt(event.target.value))}
               min="2000"
               max={new Date().getFullYear() + 1}
               className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-yellow focus:border-transparent"
             />
           </div>
+        </div>
 
-          {/* Coopérative */}
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
-              Coopérative
-            </label>
-            <select
-              value={filters.cooperative}
-              onChange={(e) => handleFilterChange('cooperative', e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-yellow focus:border-transparent"
-            >
-              <option value="">Toutes</option>
-              {cooperatives.map(coop => (
-                <option key={coop.id} value={coop.id}>
-                  {coop.nom}
-                </option>
-              ))}
-            </select>
-          </div>
+        <div className="mt-6 grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <MindMapColumn title="Coopératives" count={cooperatives.length}>
+            {cooperatives.map((cooperative) => (
+              <MindMapNode
+                key={cooperative.id}
+                selected={selectedCooperativeId === cooperative.id}
+                onClick={() => selectCooperative(cooperative.id)}
+                title={cooperative.nom}
+                detail={`${cooperative.villages?.length || 0} villages`}
+              />
+            ))}
+            {cooperatives.length === 0 && <EmptyNode text="Aucune coopérative disponible." />}
+          </MindMapColumn>
 
-          {/* Village */}
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
-              Village
-            </label>
-            <select
-              value={filters.village}
-              onChange={(e) => handleFilterChange('village', e.target.value)}
-              disabled={!filters.cooperative}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-yellow focus:border-transparent disabled:bg-gray-100"
-            >
-              <option value="">Tous</option>
-              {villages.map(village => (
-                <option key={village} value={village}>
-                  {village}
-                </option>
-              ))}
-            </select>
-          </div>
+          <MindMapColumn
+            title="Villages"
+            count={villages.length}
+            hint={selectedCooperative?.nom}
+          >
+            {!selectedCooperative && <EmptyNode text="Cliquez sur une coopérative." />}
+            {selectedCooperative && villages.map((village) => (
+              <MindMapNode
+                key={village}
+                selected={selectedVillage === village}
+                onClick={() => selectVillage(village)}
+                title={village}
+              />
+            ))}
+            {selectedCooperative && villages.length === 0 && (
+              <EmptyNode text="Aucun village associé." />
+            )}
+          </MindMapColumn>
 
-          {/* Producteur */}
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
-              Producteur
-            </label>
-            <select
-              value={filters.producteur || ''}
-              onChange={(e) => handleFilterChange('producteur', e.target.value ? parseInt(e.target.value) : null)}
-              disabled={!filters.village}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-yellow focus:border-transparent disabled:bg-gray-100"
-            >
-              <option value="">Sélectionner</option>
-              {producteurs.map(prod => (
-                <option key={prod.id} value={prod.id}>
-                  {prod.code} - {prod.nom}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Parcelle */}
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
-              Parcelle
-            </label>
-            <select
-              value={filters.parcelle || ''}
-              onChange={(e) => handleFilterChange('parcelle', e.target.value ? parseInt(e.target.value) : null)}
-              disabled={!filters.producteur}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-yellow focus:border-transparent disabled:bg-gray-100"
-            >
-              <option value="">Sélectionner</option>
-              {parcelles.map(parcelle => (
-                <option key={parcelle.id} value={parcelle.id}>
-                  {parcelle.nom || `Parcelle ${parcelle.id}`}
-                </option>
-              ))}
-            </select>
-          </div>
+          <MindMapColumn
+            title="Producteurs"
+            count={producteurs.length}
+            hint={selectedVillage}
+          >
+            {!selectedVillage && <EmptyNode text="Cliquez sur un village." />}
+            {loadingProducteurs && <EmptyNode text="Chargement des producteurs..." />}
+            {producteursError && <p className="text-sm text-red-600">{producteursError}</p>}
+            {selectedVillage && !loadingProducteurs && !producteursError && producteurs.map((producteur) => (
+              <MindMapNode
+                key={producteur.id}
+                selected={selectedProducteur?.id === producteur.id}
+                onClick={() => {
+                  setSelectedProducteur(producteur);
+                  setModalOpen(true);
+                }}
+                title={producteur.nom_complet || `${producteur.nom} ${producteur.prenom || ''}`.trim()}
+                detail={producteur.code}
+              />
+            ))}
+            {selectedVillage && !loadingProducteurs && !producteursError && producteurs.length === 0 && (
+              <EmptyNode text="Aucun producteur associé à ce village." />
+            )}
+          </MindMapColumn>
         </div>
       </Card>
 
-      {/* KPIs globaux */}
-      {(productionTrends || agrTrends || socialTrends) && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {/* KPI Productions */}
-          {productionTrends && (
-            <KPICard
-              title="Productions"
-              icon={iconMap.production}
-              color="bg-blue-600"
-              metrics={[
-                {
-                  label: 'Taux de croissance',
-                  value: `${productionTrends.growth_rate?.toFixed(1) || 0}%`,
-                  color: productionTrends.growth_rate > 0 ? 'text-green-600' : 'text-red-600'
-                },
-                {
-                  label: 'Anomalies',
-                  value: productionTrends.anomalies?.length || 0,
-                  color: productionTrends.anomalies?.length > 0 ? 'text-orange-600' : 'text-gray-600'
-                },
-                {
-                  label: 'R²',
-                  value: productionTrends.trend_line?.r_squared?.toFixed(3) || 'N/A',
-                  color: 'text-blue-600'
-                }
-              ]}
-            />
-          )}
+      {modalOpen && selectedProducteur && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-3 sm:p-6"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) closeModal();
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="trend-modal-title"
+            className="bg-gray-50 rounded-xl shadow-2xl w-full max-w-7xl max-h-[92vh] overflow-y-auto"
+          >
+            <div className="sticky top-0 z-10 bg-white border-b border-gray-200 px-5 py-4 flex justify-between items-center">
+              <div>
+                <h2 id="trend-modal-title" className="text-xl font-bold text-dark">
+                  Analyse des tendances
+                </h2>
+                <p className="text-sm text-gray-600">
+                  {selectedProducteur.nom_complet || `${selectedProducteur.nom} ${selectedProducteur.prenom || ''}`.trim()}
+                  {selectedProducteur.code ? ` (${selectedProducteur.code})` : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closeModal}
+                className="ml-4 px-3 py-2 rounded-lg text-gray-600 hover:bg-gray-100"
+                aria-label="Fermer l’analyse des tendances"
+              >
+                Fermer <span aria-hidden="true">×</span>
+              </button>
+            </div>
 
-          {/* KPI AGR */}
-          {agrTrends && (
-            <KPICard
-              title="Revenus AGR"
-              icon={iconMap.activite}
-              color="bg-green-600"
-              metrics={[
-                {
-                  label: 'Taux de croissance',
-                  value: `${agrTrends.growth_rate?.toFixed(1) || 0}%`,
-                  color: agrTrends.growth_rate > 0 ? 'text-green-600' : 'text-red-600'
-                },
-                {
-                  label: 'Anomalies',
-                  value: agrTrends.anomalies?.length || 0,
-                  color: agrTrends.anomalies?.length > 0 ? 'text-orange-600' : 'text-gray-600'
-                },
-                {
-                  label: 'R²',
-                  value: agrTrends.trend_line?.r_squared?.toFixed(3) || 'N/A',
-                  color: 'text-green-600'
-                }
-              ]}
-            />
-          )}
+            <div className="p-4 sm:p-6 space-y-6">
+              {trendsLoading && (
+                <div className="flex items-center justify-center py-4 text-gray-600">
+                  <span className="mr-3 inline-block animate-spin rounded-full h-5 w-5 border-b-2 border-primary-yellow" />
+                  Chargement des indicateurs de tendances...
+                </div>
+              )}
+              {trendsError && <p className="text-sm text-red-600">{trendsError}</p>}
 
-          {/* KPI Indicateurs Sociaux */}
-          {socialTrends && (
-            <KPICard
-              title="Indicateurs Sociaux"
-              icon={iconMap.info}
-              color="bg-purple-600"
-              metrics={[
-                {
-                  label: 'Taux de croissance',
-                  value: `${socialTrends.growth_rate?.toFixed(1) || 0}%`,
-                  color: socialTrends.growth_rate > 0 ? 'text-green-600' : 'text-red-600'
-                },
-                {
-                  label: 'Anomalies',
-                  value: socialTrends.anomalies?.length || 0,
-                  color: socialTrends.anomalies?.length > 0 ? 'text-orange-600' : 'text-gray-600'
-                },
-                {
-                  label: 'R²',
-                  value: socialTrends.trend_line?.r_squared?.toFixed(3) || 'N/A',
-                  color: 'text-purple-600'
-                }
-              ]}
-            />
-          )}
-        </div>
-      )}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {agrTrends && (
+                  <KPICard
+                    title="Revenus AGR"
+                    icon={iconMap.activite}
+                    color="bg-green-600"
+                    trends={agrTrends}
+                  />
+                )}
+                {socialTrends && (
+                  <KPICard
+                    title="Indicateurs Sociaux"
+                    icon={iconMap.info}
+                    color="bg-purple-600"
+                    trends={socialTrends}
+                  />
+                )}
+              </div>
 
-      {/* Graphiques */}
-      <div className="grid grid-cols-1 gap-6">
-        {/* Section Productions */}
-        {filters.parcelle && (
-          <div>
-            <h2 className="text-xl font-bold text-dark mb-4">
-              <Icon name={iconMap.production} size="md" className="inline mr-2" />
-              Évolution des Productions
-            </h2>
-            <ProductionHistoryChart
-              parcelleId={filters.parcelle}
-              anneeDebut={filters.anneeDebut}
-              anneeFin={filters.anneeFin}
-            />
-          </div>
-        )}
+              <section>
+                <h3 className="text-xl font-bold text-dark mb-4">
+                  <Icon name={iconMap.activite} size="md" className="inline mr-2" />
+                  Évolution des Revenus AGR
+                </h3>
+                <AGRHistoryChart
+                  producteurId={selectedProducteur.id}
+                  anneeDebut={anneeDebut}
+                  anneeFin={anneeFin}
+                />
+              </section>
 
-        {/* Section AGR */}
-        {filters.producteur && (
-          <div>
-            <h2 className="text-xl font-bold text-dark mb-4">
-              <Icon name={iconMap.activite} size="md" className="inline mr-2" />
-              Évolution des Revenus AGR
-            </h2>
-            <AGRHistoryChart
-              producteurId={filters.producteur}
-              anneeDebut={filters.anneeDebut}
-              anneeFin={filters.anneeFin}
-            />
-          </div>
-        )}
-
-        {/* Section Indicateurs Sociaux */}
-        {filters.producteur && (
-          <div>
-            <h2 className="text-xl font-bold text-dark mb-4">
-              <Icon name={iconMap.info} size="md" className="inline mr-2" />
-              Évolution des Indicateurs Sociaux
-            </h2>
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <SocialIndicatorChart
-                producteurId={filters.producteur}
-                typeIndicateur="scolarisation"
-                anneeDebut={filters.anneeDebut}
-                anneeFin={filters.anneeFin}
-              />
-              <SocialIndicatorChart
-                producteurId={filters.producteur}
-                typeIndicateur="eau_potable"
-                anneeDebut={filters.anneeDebut}
-                anneeFin={filters.anneeFin}
-              />
+              <section>
+                <h3 className="text-xl font-bold text-dark mb-4">
+                  <Icon name={iconMap.info} size="md" className="inline mr-2" />
+                  Évolution des Indicateurs Sociaux
+                </h3>
+                <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                  <SocialIndicatorChart
+                    producteurId={selectedProducteur.id}
+                    typeIndicateur="scolarisation"
+                    anneeDebut={anneeDebut}
+                    anneeFin={anneeFin}
+                  />
+                  <SocialIndicatorChart
+                    producteurId={selectedProducteur.id}
+                    typeIndicateur="eau_potable"
+                    anneeDebut={anneeDebut}
+                    anneeFin={anneeFin}
+                  />
+                </div>
+              </section>
             </div>
           </div>
-        )}
-      </div>
-
-      {/* Message si aucun filtre sélectionné */}
-      {!filters.producteur && !filters.parcelle && (
-        <Card padding="md">
-          <div className="text-center py-12">
-            <Icon name={iconMap.info} size="xl" className="text-gray-400 mx-auto mb-4" />
-            <p className="text-gray-600 text-lg mb-2">Sélectionnez des filtres</p>
-            <p className="text-gray-500">
-              Choisissez une coopérative, un village, un producteur et/ou une parcelle pour afficher les tendances
-            </p>
-          </div>
-        </Card>
+        </div>
       )}
     </div>
   );
 }
 
-// Composant KPI Card
-const KPICard = memo(({ title, icon, color, metrics }) => (
+const MindMapColumn = ({ title, count, hint, children }) => (
+  <div className="rounded-xl border border-gray-200 bg-white p-3 min-w-0">
+    <div className="mb-3 border-b border-gray-100 pb-2">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-semibold text-dark">{title}</h3>
+        <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600">{count}</span>
+      </div>
+      {hint && <p className="mt-1 truncate text-xs text-gray-500">{hint}</p>}
+    </div>
+    <div className="max-h-80 space-y-2 overflow-y-auto pr-1">{children}</div>
+  </div>
+);
+
+const MindMapNode = ({ title, detail, selected, onClick }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    aria-pressed={selected}
+    className={`w-full rounded-lg border px-3 py-2 text-left transition-colors ${
+      selected
+        ? 'border-primary-yellow bg-amber-50 text-dark'
+        : 'border-gray-200 bg-white text-gray-700 hover:border-primary-yellow hover:bg-amber-50'
+    }`}
+  >
+    <span className="block truncate text-sm font-medium">{title}</span>
+    {detail && <span className="mt-0.5 block truncate text-xs text-gray-500">{detail}</span>}
+  </button>
+);
+
+const EmptyNode = ({ text }) => (
+  <p className="rounded-lg bg-gray-50 px-3 py-3 text-sm text-gray-500">{text}</p>
+);
+
+const KPICard = memo(({ title, icon, color, trends }) => (
   <Card padding="md">
     <div className="flex items-center gap-3 mb-4">
       <div className={`${color} w-12 h-12 rounded-full flex items-center justify-center`}>
@@ -543,18 +436,33 @@ const KPICard = memo(({ title, icon, color, metrics }) => (
       </div>
       <h3 className="text-lg font-bold text-dark">{title}</h3>
     </div>
-    
     <div className="space-y-3">
-      {metrics.map((metric, index) => (
-        <div key={index} className="flex justify-between items-center">
-          <span className="text-sm text-gray-600">{metric.label}</span>
-          <span className={`text-lg font-bold ${metric.color}`}>{metric.value}</span>
-        </div>
-      ))}
+      <TrendMetric
+        label="Taux de croissance"
+        value={`${trends.growth_rate?.toFixed(1) || 0}%`}
+        className={trends.growth_rate > 0 ? 'text-green-600' : 'text-red-600'}
+      />
+      <TrendMetric
+        label="Anomalies"
+        value={trends.anomalies?.length || 0}
+        className={trends.anomalies?.length > 0 ? 'text-orange-600' : 'text-gray-600'}
+      />
+      <TrendMetric
+        label="R²"
+        value={trends.trend_line?.r_squared?.toFixed(3) || 'N/A'}
+        className={title === 'Revenus AGR' ? 'text-green-600' : 'text-purple-600'}
+      />
     </div>
   </Card>
 ));
 
 KPICard.displayName = 'KPICard';
+
+const TrendMetric = ({ label, value, className }) => (
+  <div className="flex justify-between items-center">
+    <span className="text-sm text-gray-600">{label}</span>
+    <span className={`text-lg font-bold ${className}`}>{value}</span>
+  </div>
+);
 
 export default TrendAnalysisDashboard;
