@@ -1,14 +1,16 @@
 import { useState, useEffect } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { isAdmin, isSuperviseur, canManageTracabilite, canManageCertificationDD } from '../../utils/permissions';
 import Icon from '../common/Icon';
 import { iconMap } from '../../styles/icons';
 
 function Sidebar({ sidebarOpen, setSidebarOpen }) {
+  const [producteursOpen, setProducteursOpen] = useState(false);
   const [tracabiliteOpen, setTracabiliteOpen] = useState(false);
   const [formationsOpen, setFormationsOpen] = useState(false);
   const [activiteOpen, setActiviteOpen] = useState(false);
   const location = useLocation();
+  const navigate = useNavigate();
 
   const menuItems = [
     {
@@ -22,24 +24,13 @@ function Sidebar({ sidebarOpen, setSidebarOpen }) {
       iconKey: 'producteurs',
       path: '/producteurs',
       description: 'Gestion des producteurs',
-    },
-    {
-      title: 'Ménage',
-      iconKey: 'menage',
-      path: '/menage',
-      description: 'Ménages globaux',
+      hasSubmenu: true,
     },
     {
       title: 'Coopératives',
       iconKey: 'cooperatives',
       path: '/cooperatives',
       description: 'Gestion des coopératives',
-    },
-    {
-      title: 'Parcelles',
-      iconKey: 'parcelles',
-      path: '/parcelles',
-      description: 'Gestion des parcelles',
     },
     {
       title: 'Villages de référence',
@@ -141,6 +132,19 @@ function Sidebar({ sidebarOpen, setSidebarOpen }) {
     },
   ];
 
+  const producteursItems = [
+    {
+      title: 'Ménage',
+      iconKey: 'menage',
+      path: '/menage',
+    },
+    {
+      title: 'Parcelles',
+      iconKey: 'parcelles',
+      path: '/parcelles',
+    },
+  ];
+
   const tracabiliteItems = [
     {
       title: 'Dashboard',
@@ -216,6 +220,9 @@ function Sidebar({ sidebarOpen, setSidebarOpen }) {
 
   // Ouvrir automatiquement les sous-menus si on est sur une page correspondante
   useEffect(() => {
+    if (location.pathname === '/menage' || location.pathname === '/parcelles') {
+      setProducteursOpen(true);
+    }
     if (location.pathname.startsWith('/tracabilite')) {
       setTracabiliteOpen(true);
     }
@@ -291,6 +298,70 @@ function Sidebar({ sidebarOpen, setSidebarOpen }) {
         <nav className="flex-1 overflow-y-auto py-4">
           {/* Groupe: Gestion principale */}
           {menuItems.map((item, index) => {
+            if (item.hasSubmenu && item.title === 'Producteurs') {
+              const producteursActive =
+                location.pathname === '/producteurs'
+                || location.pathname === '/menage'
+                || location.pathname === '/parcelles';
+
+              return (
+                <div key={item.path || `menu-${index}`}>
+                  <button
+                    onClick={() => {
+                      navigate('/producteurs');
+                      setProducteursOpen(!producteursOpen);
+                    }}
+                    className={`w-full flex items-center gap-4 px-4 py-3 mx-2 rounded-lg transition-all ${
+                      producteursActive
+                        ? 'bg-chick-yellow text-gray-900 font-semibold shadow-md'
+                        : 'text-gray-300 hover:bg-gray-700 hover:text-white'
+                    }`}
+                  >
+                    <Icon
+                      name={iconMap[item.iconKey]}
+                      size="lg"
+                      className="flex-shrink-0"
+                    />
+                    {sidebarOpen && (
+                      <>
+                        <div className="flex-1 min-w-0 text-left">
+                          <p className="font-medium truncate">{item.title}</p>
+                          <p className="text-xs opacity-75 truncate">{item.description}</p>
+                        </div>
+                        <Icon
+                          name="ChevronRightIcon"
+                          size="md"
+                          className={`transition-transform ${producteursOpen ? 'rotate-90' : ''}`}
+                        />
+                      </>
+                    )}
+                  </button>
+
+                  {sidebarOpen && producteursOpen && (
+                    <div className="ml-4 mt-2 space-y-1 border-l-2 border-chick-yellow pl-4">
+                      {producteursItems.map((subItem, subIndex) => (
+                        <Link
+                          key={subIndex}
+                          to={subItem.path}
+                          className={`flex items-center gap-2 px-3 py-2 rounded text-sm transition-colors ${
+                            isActive(subItem.path)
+                              ? 'bg-chick-yellow/20 text-chick-yellow font-medium'
+                              : 'text-gray-400 hover:bg-gray-700 hover:text-white'
+                          }`}
+                        >
+                          <Icon
+                            name={iconMap[subItem.iconKey]}
+                            size="sm"
+                          />
+                          <span>{subItem.title}</span>
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            }
+
             // Vérifier si l'élément a un sous-menu (formations)
             if (item.hasSubmenu && item.title === 'Certification et Formation') {
               return (
